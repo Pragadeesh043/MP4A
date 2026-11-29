@@ -131,7 +131,8 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
     private readonly TruePeakProcessor limiter = new(rate);
     public double? LimiterReductionDb => limiting ? limiter.GainReductionDb : null;
 
-    public void Apply(double[] samples, int frames, DspSettings settings, double volume, double normalizationDb)
+    public void Apply(double[] samples, int frames, DspSettings settings, double volume, double normalizationDb,
+        bool protectCavernPeaks = false)
     {
         if (!ReferenceEquals(active, settings))
         {
@@ -163,11 +164,14 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
         {
             fir?.Apply(samples, frames);
         }
-        bool limit = fadingFromProtectedPreset || (settings.Enabled && (settings.Limiter || settings.PresetPeakProtection));
+        bool limit = protectCavernPeaks || fadingFromProtectedPreset ||
+            (settings.Enabled && (settings.Limiter || settings.PresetPeakProtection));
         if (limit)
         {
             double headroom = fadingFromProtectedPreset
                 ? Math.Max(settings.EffectiveHeadroom, previous!.EffectiveHeadroom) : settings.EffectiveHeadroom;
+            if (protectCavernPeaks)
+                headroom = Math.Max(1, headroom);
             limiter.Limit(samples, frames, headroom);
         }
         else if (limiting)

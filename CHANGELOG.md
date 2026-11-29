@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.0.5
+
+- Discover now uses Cover Flow with a four-second slideshow and a softly animated album-colored backdrop. Click a cover to open the album.
+- Scrollbars are hidden throughout the interface. Scrolling remains available.
+
+- Replaced built-in smart playlist shortcuts with named user playlists. Create a playlist, add or remove tracks, open it from Discover, or import and export UTF-8 M3U and M3U8 files.
+
+- Added optional live Cavern rendering for local 48 kHz Dolby Digital Plus Atmos tracks in Binaural headphones mode. Playback prebuffers 1.5 seconds at start and after seeking. The +6 dB render boost includes true-peak protection, and the app explains when it falls back to the regular surround mix.
+- Opening an audio file with MP4A starts playback in the current instance or launches the app.
+- Clicking outside a tool dialog or the Now Playing queue drawer dismisses it.
+- Settings now groups library actions and keyboard shortcuts and includes Cavern credits and licensing information in Cavern-enabled builds.
+
 ## v1.0.4
 
 ### Added

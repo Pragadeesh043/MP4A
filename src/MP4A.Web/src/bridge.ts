@@ -53,6 +53,8 @@ export type LibraryQuery = {
   query?: string
   albumId?: string
   playlistId?: string
+  playlistCandidates?: boolean
+  discoverAlbums?: boolean
   folder?: string
   offset: number
   limit: number
@@ -60,8 +62,12 @@ export type LibraryQuery = {
 
 export type Page = { items: (Album | Track | Playlist)[]; total: number }
 export type Commands = {
-  appInfo: { args: Record<string, never>; result: { version: string | null } }
-  openRepository: { args: { page: 'repository' | 'releases' | 'issues' }; result: null }
+  createPlaylist: { args: { title: string }; result: Playlist }
+  editPlaylist: { args: { playlistId: string; trackId: string; action: 'add' | 'remove' }; result: null }
+  importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number } | null }
+  exportPlaylist: { args: { id: string }; result: null }
+  appInfo: { args: Record<string, never>; result: { version: string | null; cavernAvailable?: boolean } }
+  openRepository: { args: { page: 'repository' | 'releases' | 'issues' | 'cavern' | 'cavernLicense' }; result: null }
   state: { args: Record<string, never>; result: Playback }
   library: { args: LibraryQuery; result: Page }
   featuredAlbums: { args: Record<string, never>; result: Album[] }
@@ -133,7 +139,7 @@ class DesktopBridge implements Bridge {
 
   request<K extends Command>(method: K, args: Commands[K]['args']): Promise<Commands[K]['result']> {
     const id = ++this.nextId
-    const timeout = method === 'analyzeTrack' ? 1_800_000
+    const timeout = method === 'analyzeTrack' || method === 'importPlaylist' || method === 'exportPlaylist' ? 1_800_000
       : ['library', 'featuredAlbums', 'play', 'seek', 'next', 'previous', 'jump', 'selectOutput', 'saveOutput', 'editDsp', 'booklet'].includes(method) ? 120_000 : 8000
     return new Promise<unknown>((resolve, reject) => {
       const timer = window.setTimeout(() => {

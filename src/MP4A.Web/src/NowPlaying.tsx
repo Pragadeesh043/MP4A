@@ -264,6 +264,7 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
       </div>
       <PlayerTabs key={track?.id} player={player} track={track} notify={notify} inspect={inspect} />
     </div>
+    {queueOpen && <div className="queue-backdrop" aria-hidden="true" onClick={closeQueue} />}
     <AnimatePresence>
       {queueOpen && <Queue player={player} notify={notify} close={closeQueue} panel={queuePanel} />}
     </AnimatePresence>

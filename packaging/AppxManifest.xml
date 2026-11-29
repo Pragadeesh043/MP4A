@@ -4,7 +4,7 @@
          xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
          IgnorableNamespaces="uap rescap">
   <Identity Name="Pragadeesh.MP4A" Publisher="CN=1F02711B-446E-462F-A3B7-09E25615D1F4"
-            Version="1.0.4.0" ProcessorArchitecture="x64" />
+            Version="1.0.5.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>MP4A</DisplayName>
     <PublisherDisplayName>Pragadeesh</PublisherDisplayName>
@@ -21,6 +21,33 @@
       <uap:VisualElements DisplayName="MP4A" Description="Local music player with headphone DSP"
                           BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
                           Square44x44Logo="Assets\Square44x44Logo.png" />
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="mp4a-audio">
+            <uap:SupportedFileTypes>
+              <uap:FileType>.m4a</uap:FileType>
+              <uap:FileType>.flac</uap:FileType>
+              <uap:FileType>.wav</uap:FileType>
+              <uap:FileType>.mp3</uap:FileType>
+              <uap:FileType>.aac</uap:FileType>
+              <uap:FileType>.alac</uap:FileType>
+              <uap:FileType>.aiff</uap:FileType>
+              <uap:FileType>.aif</uap:FileType>
+              <uap:FileType>.aifc</uap:FileType>
+              <uap:FileType>.ogg</uap:FileType>
+              <uap:FileType>.oga</uap:FileType>
+              <uap:FileType>.opus</uap:FileType>
+              <uap:FileType>.wv</uap:FileType>
+              <uap:FileType>.ape</uap:FileType>
+              <uap:FileType>.tak</uap:FileType>
+              <uap:FileType>.mpc</uap:FileType>
+              <uap:FileType>.dsf</uap:FileType>
+              <uap:FileType>.dff</uap:FileType>
+              <uap:FileType>.cue</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
   <Capabilities>

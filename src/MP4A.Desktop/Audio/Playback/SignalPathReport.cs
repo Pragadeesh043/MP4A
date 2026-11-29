@@ -4,7 +4,7 @@ internal sealed record SignalStage(string Name, string Summary, string Detail);
 
 internal sealed record SignalRoute(Route Mode, OutputDevice Device, int Rate, int Bits, int ContainerBits,
     string[] InputChannels, string[] OutputChannels, string? AsioDriver = null,
-    bool MinimumPhase = false, string? ImpulsePath = null);
+    bool MinimumPhase = false, string? ImpulsePath = null, bool CavernLive = false);
 
 internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, string Explanation,
     string OutputSummary, IReadOnlyList<SignalStage> Stages)
@@ -43,7 +43,14 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
                     route.MinimumPhase ? "Minimum-phase resampling in Soundroom." : "Linear-phase resampling in the decoder.");
         }
 
-        if (mode == Route.Binaural)
+        if (route.CavernLive)
+        {
+            Add("Binaural rendering", "Cavern Atmos live → stereo",
+                "Cavern reconstructs the Atmos objects and renders them for headphones. Input meters show the rendered stereo PCM.");
+            Add("Cavern peak protection", "6 dB render boost",
+                "Linked true-peak limiting leaves at least 1 dB of target headroom and applies even when optional DSP is off.");
+        }
+        else if (mode == Route.Binaural)
             Add("Binaural rendering", $"{route.InputChannels.Length} → 2 channels" +
                 (Speakers.HasHeight(route.InputChannels) ? " · Includes height channels" : ""),
                 "Soundroom convolves the audio in 64-bit floats using impulse responses prepared from Steam Audio’s HRTF.");

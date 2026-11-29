@@ -16,6 +16,12 @@ To rebuild the 8.0.3 input, extract its corresponding source archive outside any
 4. Review repository history before making it public. Earlier commits contain a SACD helper binary that was removed from current source. Review those commits and their distribution terms before exposing that history.
 5. Before publishing a bundled FFmpeg build, include its upstream license notices and arrange distribution of the exact corresponding source and build information for the binaries and their linked libraries. [FFmpeg licensing guidance](https://ffmpeg.org/legal.html)
 
+## Cavern-enabled builds
+
+The live headphone preview was built from [Cavern commit `42c5850`](https://github.com/VoidXH/Cavern/tree/42c5850c3ead324e303c87e8e6d99142851e3b17). Build `Cavern` and `Cavern.Format` in Release. The local preview targeted `.NET 10` in those two projects. Place both DLLs and the upstream `LICENSE.md` in one directory and set the `CavernDirectory` environment variable to its absolute path before running the app, installer, or Store build script. MP4A includes the library license under `licenses/Cavern` and records the author’s permission in the third-party notices.
+
+Enable **Use Cavern for Dolby Digital Plus Atmos** under **Binaural headphones** in Output settings. The option is per device and defaults to off. The live path supports local 48 kHz E-AC-3 JOC tracks, with a short preroll on seek. Other tracks use the regular binaural path. Confirm the **Cavern Atmos live** label and check playback progression, seeking, transitions, and underruns before publishing a Cavern-enabled build.
+
 ## Microsoft Store
 
 Build the x64 Store package with `./build-store.ps1 -OutputDirectory .verify/store -FFmpegDirectory <path-to-Tools/FFmpeg>`. Use a checksum-verified E-AC-3-capable release input. The script uses MakeAppx from the restored Windows SDK BuildTools package or accepts a path through `-MakeAppx`. It outputs an MSIX and SHA-256 checksum.

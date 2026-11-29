@@ -6,7 +6,7 @@ internal sealed record PlaybackOptions(bool Memory = false, int TargetRate = 0, 
     bool Sharper = false, IReadOnlyList<Track>? Following = null, string? ImpulsePath = null,
     bool MinimumPhase = false, string? AsioDriver = null, CancellationToken Preparation = default,
     Func<Track, Track?>? NextTrack = null, int MemoryLimitMiB = RamPlaybackBudget.DefaultLimitMiB,
-    Func<bool>? CanAdvance = null, int PauseFadeMilliseconds = 400)
+    Func<bool>? CanAdvance = null, int PauseFadeMilliseconds = 400, bool CavernAtmos = false)
 {
     public string ResamplingFilter(int rate) =>
         $"aresample={rate}:resampler=swr:tsf=dblp:filter_type=kaiser:kaiser_beta=12:filter_size={(Sharper ? 256 : 128)}:phase_shift=12:exact_rational=1:cutoff={(Sharper ? "0.97" : "0.91")}";
@@ -30,6 +30,7 @@ internal sealed class AudioSource : IDisposable
     private readonly int alignment;
     private readonly int bytesPerSample;
     private readonly Route route;
+    private readonly bool useCavern;
     private readonly Queue<Track> following;
     private readonly Func<Track, Track?>? nextTrack;
     private readonly Func<bool>? canAdvance;
@@ -47,16 +48,19 @@ internal sealed class AudioSource : IDisposable
     public AudioSource(Track track, double offset, int rate, string encoding, string? resampler,
         bool memory, IReadOnlyList<Track>? queue, Route route, int bits, bool minimumPhase = false, bool sharper = false,
         CancellationToken preparation = default, Func<Track, Track?>? nextTrack = null,
-        int memoryLimitMiB = RamPlaybackBudget.DefaultLimitMiB, Func<bool>? canAdvance = null)
+        int memoryLimitMiB = RamPlaybackBudget.DefaultLimitMiB, Func<bool>? canAdvance = null,
+        IDecodedSource? cavern = null, bool cavernAtmos = false)
     {
         this.route = route;
+        useCavern = cavernAtmos;
         prefetchToken = prefetchStop.Token;
         current = track;
         bytesPerSample = encoding switch { "s16le" => 2, "s24le" => 3, "s32le" => 4, _ => 8 };
-        alignment = track.Channels * bytesPerSample;
+        bool renderedStereo = cavern is not null;
+        alignment = (renderedStereo ? 2 : track.Channels) * bytesPerSample;
         var budget = new RamPlaybackBudget(memoryLimitMiB);
-        following = new(queue ?? []);
-        this.nextTrack = nextTrack;
+        following = new(renderedStereo ? [] : queue ?? []);
+        this.nextTrack = renderedStereo ? null : nextTrack;
         this.canAdvance = canAdvance;
         IDecodedSource OpenDecoder(Track item, double seconds)
         {
@@ -82,7 +86,7 @@ internal sealed class AudioSource : IDisposable
             cancellation.ThrowIfCancellationRequested();
             return cached is not null ? cached : OpenDecoder(item, seconds);
         };
-        try { source = open(track, offset, preparation); }
+        try { source = cavern ?? open(track, offset, preparation); }
         catch { prefetchStop.Dispose(); throw; }
         Prefetch();
     }
@@ -105,7 +109,7 @@ internal sealed class AudioSource : IDisposable
             {
                 prefetchToken.ThrowIfCancellationRequested();
                 track ??= nextTrack?.Invoke(previous);
-                if (track is null || track.Channels != previous.Channels || track.Layout != previous.Layout ||
+                if (track is null || (useCavern && CavernSource.Supports(track)) || track.Channels != previous.Channels || track.Layout != previous.Layout ||
                     ((route is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.NativeDsd) && track.Rate != previous.Rate) ||
                     (route == Route.Exclusive && (track.Bits != previous.Bits || track.Codec != previous.Codec)) ||
                     ((route is Route.Dop or Route.NativeDsd) && track.Bits != 1))

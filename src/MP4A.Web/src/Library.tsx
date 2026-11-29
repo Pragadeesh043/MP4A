@@ -1,10 +1,11 @@
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Info, ListMusic, Pause, Play, Plus } from 'lucide-react'
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
+import { ArrowLeft, Info, ListMusic, Minus, Play, Plus } from 'lucide-react'
+import { motion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, RefObject } from 'react'
 import { useAmbient } from './Ambient'
 import { Artwork } from './Artwork'
+import { DiscoverCoverFlow } from './DiscoverCoverFlow'
 import type { Album, Bridge, LibraryQuery, Page, Playlist, Track } from './bridge'
 import { timeLabel, useResource } from './player'
 
@@ -16,7 +17,8 @@ const pageSize = 60
 const discoverySize = 6
 const recentPages = new WeakMap<Bridge, Map<string, Page>>()
 
-export function CatalogView({ bridge, revision, route, query, folder, detail, open, back, play, enqueue, inspect, recent, playingTrackId, browsePosition, browseScope }: {
+export function CatalogView({ bridge, revision, route, query, folder, detail, open, back, play, enqueue, inspect, recent, playingTrackId, browsePosition, browseScope,
+  playlists, openPlaylist, playlistTools }: {
   bridge: Bridge
   revision: number
   route: Route
@@ -32,6 +34,10 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   playingTrackId?: string
   browsePosition?: RefObject<BrowsePosition | null>
   browseScope: string
+  playlists: Playlist[]
+  openPlaylist: (item: Playlist) => void
+  playlistTools?: { create: () => void; import: () => void; add: (item: Playlist) => void
+    remove: (playlistId: string, trackId: string) => void; export: (id: string) => void }
 }) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   const [initialTop] = useState(() => browsePosition?.current?.scope === browseScope ? browsePosition.current.top : 0)
@@ -130,14 +136,25 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
         <div className="detail-identity">
           {detail.kind === 'album' ? <Artwork src={detail.item.artwork} preview={detail.item.artworkPreview} loading="eager" /> : <span className="playlist-art"><ListMusic /></span>}
           <div><h1>{detail.item.title}</h1>
-            <p>{detail.kind === 'album' ? [detail.item.artist, detail.item.year].filter(Boolean).join(' · ') : detail.item.description}</p>
+            <p>{detail.kind === 'album' ? [detail.item.artist, detail.item.year].filter(Boolean).join(' · ')
+              : playlists.find(item => item.id === detail.item.id)?.description || detail.item.description}</p>
             {detail.kind === 'album' && detail.item.edition && <p className="album-edition-detail">{detail.item.edition}</p>}
-            {first && <button className="primary-action" onClick={() => play(first.id, albumId, playlistId)}><Play size={15} fill="currentColor" /> Play</button>}
+            <div className="tool-actions">
+              {first && <button className="primary-action" onClick={() => play(first.id, albumId, playlistId)}><Play size={15} fill="currentColor" /> Play</button>}
+              {detail.kind === 'playlist' && playlistTools && <>
+                <button className="load-more" onClick={() => playlistTools.add(detail.item)}>Add tracks</button>
+                <button className="load-more" onClick={() => playlistTools.export(detail.item.id)}>Export playlist</button>
+              </>}
+            </div>
           </div>
         </div>
       </header> : <header className="screen-heading">
         <h1>{query ? 'Search results' : route}</h1>
         {query && <p>Matches for “{query}”</p>}
+        {route === 'Playlists' && playlistTools && <div className="tool-actions">
+          <button className="primary-action" onClick={playlistTools.create}><Plus size={16} /> New playlist</button>
+          <button className="load-more" onClick={playlistTools.import}>Import .m3u or .m3u8</button>
+        </div>}
       </header>}
 
       {!detail && !discover && <div className="section-heading">
@@ -149,19 +166,22 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
         <button className="back-link ml-2" onClick={() => retry(failure[0])}>Retry</button>
       </div>}
       {discover && <Discover bridge={bridge} folder={folder} albums={albums} recent={recent}
+        playlists={playlists} openPlaylist={openPlaylist}
         open={open} play={play} enqueue={enqueue} inspect={inspect} />}
       {!discover && total !== null && total > 0 && <VirtualCatalog
         pages={pages} total={total} load={load} kind={kind} scrollElement={scrollElement} open={open}
         albumTracks={Boolean(albumId)} playingTrackId={playingTrackId}
         restoreTop={restoring ? initialTop : undefined} canClampScroll={firstPageSettled} onScrollRestored={finishRestore}
-        play={id => play(id, albumId, playlistId)} enqueue={enqueue} inspect={inspect} />}
+        play={id => play(id, albumId, playlistId)} enqueue={enqueue} inspect={inspect}
+        remove={playlistId && playlistTools ? id => playlistTools.remove(playlistId, id) : undefined} />}
       {!failure && total === null && <p className="catalog-message" role="status">Loading your library…</p>}
-      {total === 0 && <p className="catalog-message">{query ? 'No matches found.' : 'There’s nothing here yet.'}</p>}
+      {total === 0 && <p className="catalog-message">{query ? 'No matches found.' : playlistId
+        ? 'This playlist is empty. Add tracks from your library.' : 'There’s nothing here yet.'}</p>}
     </div>
   </div>
 }
 
-function Discover({ bridge, folder, albums, recent, open, play, enqueue, inspect }: {
+function Discover({ bridge, folder, albums, recent, open, play, enqueue, inspect, playlists, openPlaylist }: {
   bridge: Bridge
   folder: string
   albums: Album[]
@@ -170,16 +190,21 @@ function Discover({ bridge, folder, albums, recent, open, play, enqueue, inspect
   play: (id: string, albumId?: string) => void
   enqueue: (id: string) => void
   inspect?: (id: string) => void
+  playlists: Playlist[]
+  openPlaylist: (item: Playlist) => void
 }) {
   const loadTracks = useCallback(() => bridge.request('library', { kind: 'tracks', offset: 0, limit: discoverySize,
     ...(folder && { folder }) }), [bridge, folder])
   const { data, error } = useResource(loadTracks)
-  const loadFeatured = useCallback(() => bridge.request('featuredAlbums', {}), [bridge])
-  const { data: featured } = useResource(loadFeatured)
   const tracks = recent.length ? recent : data?.items.filter(item => 'albumId' in item)
 
   return <>
-    {!!featured?.length && <FeaturedCarousel albums={featured} open={open} play={play} />}
+    <DiscoverCoverFlow bridge={bridge} open={item => open({ kind: 'album', item })} />
+    {!!playlists.length && <section className="home-playlists" aria-label="Playlists">
+      <h2>Playlists</h2>
+      <div className="home-playlist-grid">{playlists.map(item =>
+        <PlaylistCard key={item.id} item={item} open={() => openPlaylist(item)} />)}</div>
+    </section>}
     <div className="discover-sections">
       <section className="discover-tracks">
         <h2>{recent.length ? 'Recently Played' : 'Library Tracks'}</h2>
@@ -197,72 +222,11 @@ function Discover({ bridge, folder, albums, recent, open, play, enqueue, inspect
   </>
 }
 
-function FeaturedCarousel({ albums, open, play }: {
-  albums: Album[]
-  open: (detail: Detail) => void; play: (id: string, albumId?: string) => void
-}) {
-  const [selection, select] = useState({ index: 0 })
-  const [hovered, setHovered] = useState(false)
-  const [focused, setFocused] = useState(false)
-  const [rotation, setRotation] = useState<boolean>()
-  const reducedMotion = useReducedMotion()
-  const rotating = rotation ?? !reducedMotion
-  const count = albums.length
-  const current = selection.index % count
-  const album = albums[current]
-
-  useEffect(() => {
-    if (!rotating || hovered || focused || count < 2) return
-    const timer = window.setInterval(() => {
-      if (!document.hidden) select({ index: (current + 1) % count })
-    }, 6500)
-    return () => window.clearInterval(timer)
-  }, [rotating, hovered, focused, count, current, selection])
-
-  return <section className="featured-albums" aria-label="Discover highlights" aria-roledescription="carousel"
-    onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(true) }} onPointerLeave={() => setHovered(false)}
-    onFocus={event => setFocused(event.target.matches(':focus-visible'))} onBlur={event => {
-      if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
-    }}>
-    <div className="hero-slides" aria-live={rotating && !focused && !hovered ? 'off' : 'polite'}>
-      <AnimatePresence initial={false} mode="wait">
-        <motion.article className="hero" key={album.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .23 }}
-          aria-label={`${current + 1} of ${count}`} aria-roledescription="slide">
-          <Artwork src={album.artwork} preview={album.artworkPreview} className="hero-image" loading="eager" />
-          <div className="hero-copy">
-            <span className="hero-label">Featured album</span>
-            <h2 title={album.title}>{album.title}</h2>
-            <p>{album.artist}</p>
-            <div className="hero-actions">
-              <button className="primary-action" aria-label={'Play album ' + album.title}
-                onClick={() => play(album.firstTrackId, album.id)}>
-                <Play size={14} fill="currentColor" />Play album
-              </button>
-              <button className="hero-link" aria-label={'View album ' + album.title}
-                onClick={() => open({ kind: 'album', item: album })}>View album <ArrowRight size={14} /></button>
-            </div>
-          </div>
-        </motion.article>
-      </AnimatePresence>
-    </div>
-    {count > 1 && <div className="carousel-controls">
-      <button className="icon-button" aria-label={rotating ? 'Pause carousel' : 'Resume carousel'} onClick={() => setRotation(!rotating)}>
-        {rotating ? <Pause size={14} /> : <Play size={14} />}
-      </button>
-      <button className="icon-button" aria-label="Previous highlight" onClick={() => select({ index: (current - 1 + count) % count })}><ChevronLeft size={17} /></button>
-      {albums.map((item, position) => <button key={item.id} className="carousel-dot" aria-label={'Show ' + item.title}
-        aria-current={current === position ? 'true' : undefined} onClick={() => select({ index: position })} />)}
-      <button className="icon-button" aria-label="Next highlight" onClick={() => select({ index: (current + 1) % count })}><ChevronRight size={17} /></button>
-    </div>}
-  </section>
-}
-
 function pageOffset(index: number) {
   return Math.floor(index / pageSize) * pageSize
 }
 
-function VirtualCatalog({ pages, total, load, kind, scrollElement, open, play, enqueue, inspect, albumTracks, playingTrackId, restoreTop, canClampScroll, onScrollRestored }: {
+function VirtualCatalog({ pages, total, load, kind, scrollElement, open, play, enqueue, inspect, remove, albumTracks, playingTrackId, restoreTop, canClampScroll, onScrollRestored }: {
   pages: Map<number, Item[]>
   total: number
   load: (offset: number) => void
@@ -272,6 +236,7 @@ function VirtualCatalog({ pages, total, load, kind, scrollElement, open, play, e
   play: (id: string) => void
   enqueue: (id: string) => void
   inspect?: (id: string) => void
+  remove?: (id: string) => void
   albumTracks: boolean
   playingTrackId?: string
   restoreTop?: number
@@ -342,7 +307,7 @@ function VirtualCatalog({ pages, total, load, kind, scrollElement, open, play, e
         const item = pages.get(offset)?.[index - offset]
         if (!item) return <div key={index} aria-hidden="true" className={'catalog-placeholder ' + (grid ? 'catalog-placeholder-art' : 'catalog-placeholder-track')} />
         return <div role="listitem" key={item.id}>
-          {'albumId' in item ? <TrackRow item={item} play={play} enqueue={enqueue} inspect={inspect}
+          {'albumId' in item ? <TrackRow item={item} play={play} enqueue={enqueue} inspect={inspect} remove={remove}
             albumNumber={albumTracks ? item.number || index + 1 : undefined} playing={albumTracks && item.id === playingTrackId} />
             : 'firstTrackId' in item ? <AlbumCard item={item} open={() => open({ kind: 'album', item })} />
               : <PlaylistCard item={item} open={() => open({ kind: 'playlist', item })} />}
@@ -367,9 +332,9 @@ function PlaylistCard({ item, open }: { item: Playlist; open: () => void }) {
   </motion.button>
 }
 
-function TrackRow({ item, play, enqueue, inspect, albumNumber, playing = false }: {
+function TrackRow({ item, play, enqueue, inspect, remove, albumNumber, playing = false }: {
   item: Track; play: (id: string) => void; enqueue: (id: string) => void; inspect?: (id: string) => void
-  albumNumber?: number; playing?: boolean
+  albumNumber?: number; playing?: boolean; remove?: (id: string) => void
 }) {
   return <div className={['track-row', inspect && 'with-inspector', albumNumber !== undefined && 'album-track-row'].filter(Boolean).join(' ')}
     data-playing={playing || undefined}>
@@ -382,7 +347,9 @@ function TrackRow({ item, play, enqueue, inspect, albumNumber, playing = false }
     </button>
     {albumNumber === undefined && <span className="track-album">{item.album}</span>}
     <time>{timeLabel(item.duration)}</time>
-    <button className="icon-button" aria-label={'Add ' + item.title + ' to queue'} title="Add to queue" onClick={() => enqueue(item.id)}><Plus size={16} /></button>
+    {remove ? <button className="icon-button" aria-label={'Remove ' + item.title + ' from playlist'} title="Remove from playlist"
+      onClick={() => remove(item.id)}><Minus size={16} /></button>
+      : <button className="icon-button" aria-label={'Add ' + item.title + ' to queue'} title="Add to queue" onClick={() => enqueue(item.id)}><Plus size={16} /></button>}
     {inspect && <button className="icon-button" aria-label={'Details for ' + item.title} title="Track details" onClick={() => inspect(item.id)}><Info size={16} /></button>}
   </div>
 }

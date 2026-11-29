@@ -9,7 +9,11 @@ internal static class Diagnostics
     public static string DataDirectory { get; } =
         Environment.GetEnvironmentVariable("MP4A_DATA_DIRECTORY") is { Length: > 0 } isolated
             ? Path.GetFullPath(isolated)
+#if MP4A_DEV
+            : Path.Combine(AppContext.BaseDirectory, "Dev Profile");
+#else
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Soundroom");
+#endif
     public static string LogFile => Path.Combine(DataDirectory, "Logs", "Soundroom.log");
 
     public static string Report(string operation, Exception error)

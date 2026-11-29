@@ -184,16 +184,19 @@ public sealed partial class MainWindow
         switch (method)
         {
             case "appInfo":
-                return new { version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3) };
+                return new { version = typeof(MainWindow).Assembly.GetName().Version?.ToString(3),
+                    cavernAvailable = CavernSource.Available };
             case "openRepository":
-                string suffix = WebText(args, "page") switch
+                string destination = WebText(args, "page") switch
                 {
-                    "repository" => "",
-                    "releases" => "/releases",
-                    "issues" => "/issues",
+                    "repository" => "https://github.com/Pragadeesh043/MP4A",
+                    "releases" => "https://github.com/Pragadeesh043/MP4A/releases",
+                    "issues" => "https://github.com/Pragadeesh043/MP4A/issues",
+                    "cavern" => "https://github.com/VoidXH/Cavern",
+                    "cavernLicense" => "https://github.com/VoidXH/Cavern/blob/master/LICENSE.md",
                     _ => throw new InvalidOperationException("Unknown repository page.")
                 };
-                if (!await Windows.System.Launcher.LaunchUriAsync(new Uri("https://github.com/Pragadeesh043/MP4A" + suffix)))
+                if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(destination)))
                     throw new InvalidOperationException("Windows could not open the browser.");
                 break;
             case "state":
@@ -204,6 +207,20 @@ public sealed partial class MainWindow
                     glassroomTimer.Start();
                 }
                 return WebPlayback(ReadWebStatus());
+            case "createPlaylist":
+                await libraryInitialization;
+                return CreatePlaylist(WebText(args, "title"));
+            case "editPlaylist":
+                await libraryInitialization;
+                EditPlaylist(args);
+                break;
+            case "importPlaylist":
+                await libraryInitialization;
+                return await ImportPlaylistAsync();
+            case "exportPlaylist":
+                await libraryInitialization;
+                await ExportPlaylistAsync(WebText(args, "id"));
+                break;
             case "library":
                 await libraryInitialization;
                 return await ReadWebLibraryAsync(args);

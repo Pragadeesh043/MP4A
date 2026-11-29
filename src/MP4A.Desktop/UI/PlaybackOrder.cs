@@ -86,6 +86,12 @@ public sealed partial class MainWindow
         bool shuffled = shuffleEnabled;
         var mounts = new Dictionary<string, string>(mountedSources, StringComparer.OrdinalIgnoreCase);
         string[] online = mounts.Keys.ToArray();
+        string? playlistId = webPlaylistScope;
+        if (playlistId is not null && trackSequence is null)
+        {
+            string[] keys = GetPlaylist(playlistId).Tracks;
+            trackSequence = new(() => new TrackSequence(keys, anchor.Key, shuffled));
+        }
         if ((shuffled || query.Order.Field == LibrarySort.PlayCount) && trackSequence is null)
             trackSequence = new(() => new TrackSequence(library.QueueKeys(query, online, ordered: !shuffled), anchor.Key, shuffled));
         var sequence = trackSequence;

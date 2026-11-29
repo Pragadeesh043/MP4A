@@ -23,6 +23,57 @@ public sealed partial class MainWindow : Window
     private bool ready, importing, choosingMusic, presentationVisible = true;
     private bool mediaToolsAvailable, choosingFFmpeg;
     private DspSettings dsp = DspSettings.Flat();
+    private Task fileActivation = Task.CompletedTask;
+
+    internal void OpenActivatedFiles(IEnumerable<string> arguments)
+    {
+        var paths = arguments.Where(path => File.Exists(path) &&
+            Media.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
+            .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        if (paths.Length != 0)
+            fileActivation = PlayActivatedFilesAsync(fileActivation, paths);
+    }
+
+    private async Task PlayActivatedFilesAsync(Task previous, string[] paths)
+    {
+        await previous;
+        await RunUiAction("Opening audio from Windows", async () =>
+        {
+            await libraryInitialization;
+            if (!ready || !await EnsureFFmpegAsync())
+                return;
+            var selected = new List<Track>();
+            foreach (string path in paths)
+            {
+                var existing = library.FindTrack(path);
+                if (existing is { Missing: false })
+                {
+                    selected.Add(ResolvePlaybackTrack(existing));
+                    continue;
+                }
+                Track[] items = Path.GetExtension(path).ToLowerInvariant() switch
+                {
+                    ".cue" => await CueSheet.ReadAsync(path),
+                    ".iso" => await SacdImage.ImportAsync(path),
+                    _ => [await Media.ProbeAsync(path)]
+                };
+                if (!ready)
+                    return;
+                foreach (var item in items)
+                    SaveTrack(item);
+                selected.AddRange(items);
+            }
+            if (selected.Count == 0)
+                return;
+            RefreshLibrary();
+            webQueued = selected.Skip(1).ToArray();
+            webQueueScope = MakeWebQuery("", "", "");
+            webPlaylistScope = null;
+            ResetPlaybackOrder(keepCurrent: false);
+            DisplayTrack(selected[0]);
+            await StartAsync(0);
+        });
+    }
 
     public MainWindow()
     {
@@ -350,7 +401,7 @@ public sealed partial class MainWindow : Window
                 outputProfile.Sharper, ImpulsePath: settings.ImpulsePath, MinimumPhase: outputProfile.MinimumPhase,
                 AsioDriver: outputProfile.AsioDriver, Preparation: preparation.Token, NextTrack: current => queue(current, false),
                 MemoryLimitMiB: outputProfile.MemoryLimitMiB, CanAdvance: () => Volatile.Read(ref queueRevision) == revision,
-                PauseFadeMilliseconds: outputProfile.PauseFadeMilliseconds);
+                PauseFadeMilliseconds: outputProfile.PauseFadeMilliseconds, CavernAtmos: outputProfile.CavernAtmos);
             status = options.Memory ? "Decoding track to RAM…" : "Opening audio stream…";
             var session = await Task.Run(() => new Playback(selected, device, route, seconds, settings, volume, options));
             if (request != generation || !ready)
@@ -389,11 +440,11 @@ public sealed partial class MainWindow : Window
             RefreshVolumeMode();
             if (playbackRequested)
             {
-                status = "Buffering audio…";
+                status = session.IsCavernLive ? "Buffering Cavern audio…" : "Buffering audio…";
                 await session.WaitUntilBufferedAsync(preparation.Token);
                 if (request != generation || !ready)
                     return;
-                status = "";
+                status = session.CavernFallback ?? "";
                 if (!playbackRequested)
                     return;
                 session.Play();

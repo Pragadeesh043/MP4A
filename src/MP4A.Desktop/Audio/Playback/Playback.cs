@@ -97,7 +97,9 @@ internal sealed class Playback : IWaveProvider, IDisposable
         };
         if (track.Channels is < 1 or > 32)
             throw new NotSupportedException($"Unsupported channel count: {track.Channels}.");
-        SourceChannels = Speakers.From(track);
+        bool tryCavern = route == Route.Binaural && options.CavernAtmos;
+        var inputLayout = Speakers.From(track);
+        SourceChannels = inputLayout;
         bool unmapped = SourceChannels.Any(x => x.StartsWith("Ch ", StringComparison.Ordinal));
         if (unmapped && route != Route.Downmix)
             throw new NotSupportedException("This layout has no known speaker mapping. Choose Stereo downmix.");
@@ -123,24 +125,35 @@ internal sealed class Playback : IWaveProvider, IDisposable
         WaveFormat = direct?.Format ?? (route == Route.Cable
             ? DirectFormat.Extensible(rate, 8, 32, 32, 0x63f, floating: true)
             : WaveFormat.CreateIeeeFloatWaveFormat(rate, 2));
-        source = new double[Block * track.Channels];
-        input = new byte[Block * (IsRaw ? WaveFormat.BlockAlign : track.Channels * sizeof(double))];
-        packed = new byte[Block * WaveFormat.BlockAlign];
-        rendered = new double[Block * OutputChannels.Length];
-        sourceMeters = new ChannelMeter[track.Channels];
-        outputMeters = new ChannelMeter[OutputChannels.Length];
-        meterInterval = Math.Max(1, rate / 30);
         ImpulsePath = IsProcessed ? options.ImpulsePath : null;
         dsp = new StereoDsp(rate, ImpulsePath is not null ? ImpulseResponse.Load(ImpulsePath, rate) : null);
         var resampler = IsRaw ? null : options.ResamplingFilter(rate);
-        if (route == Route.Binaural)
+        var cavern = tryCavern ? CavernSource.TryOpen(track, offset, options.Preparation) : null;
+        IsCavernLive = cavern is not null;
+        if (tryCavern && !IsCavernLive && CavernSource.Supports(track))
+            CavernFallback = "Cavern could not initialize Atmos objects at this position. Playing the Dolby Digital Plus channel mix.";
+        bool renderedStereo = IsCavernLive;
+        if (renderedStereo)
+            SourceChannels = ["FL", "FR"];
+        int inputChannels = renderedStereo ? 2 : track.Channels;
+        source = new double[Block * inputChannels];
+        input = new byte[Block * (IsRaw ? WaveFormat.BlockAlign : inputChannels * sizeof(double))];
+        packed = new byte[Block * WaveFormat.BlockAlign];
+        rendered = new double[Block * OutputChannels.Length];
+        sourceMeters = new ChannelMeter[inputChannels];
+        outputMeters = new ChannelMeter[OutputChannels.Length];
+        meterInterval = Math.Max(1, rate / 30);
+        if (route == Route.Binaural && !renderedStereo)
             binaural = new Binaural(rate, SourceChannels);
         decoder = new AudioSource(track, offset, rate, IsRaw ? direct!.Encoding : "f64le",
             resampler, options.Memory, options.Following, route, WaveFormat.BitsPerSample,
-            options.MinimumPhase, options.Sharper, options.Preparation, options.NextTrack, options.MemoryLimitMiB, canAdvance);
+            options.MinimumPhase, options.Sharper, options.Preparation, options.NextTrack, options.MemoryLimitMiB, canAdvance,
+            cavern, tryCavern);
     }
 
     public string[] SourceChannels { get; }
+    internal bool IsCavernLive { get; }
+    internal string? CavernFallback { get; }
     public string[] OutputChannels { get; }
     public WaveFormat WaveFormat { get; }
     public PlaybackState State => output?.PlaybackState ?? PlaybackState.Stopped;
@@ -334,7 +347,8 @@ internal sealed class Playback : IWaveProvider, IDisposable
     private void StartProducer()
     {
         int blockBytes = Block * WaveFormat.BlockAlign;
-        int blocks = Math.Clamp((int)Math.Ceiling(rate * .5 / Block), 16, (16 * 1024 * 1024) / blockBytes);
+        double bufferSeconds = IsCavernLive ? 1.5 : .5;
+        int blocks = Math.Clamp((int)Math.Ceiling(rate * bufferSeconds / Block), 16, (16 * 1024 * 1024) / blockBytes);
         var queue = audioBuffer = new AudioBuffer(blocks, blockBytes);
         producer = new Thread(() => Produce(queue, blocks))
         {
@@ -490,7 +504,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
         else if (!IsRaw)
             Mix(frames);
         if (IsProcessed)
-            dsp.Apply(rendered, frames, currentSettings, current.DigitalVolume, normalizationDb);
+            dsp.Apply(rendered, frames, currentSettings, current.DigitalVolume, normalizationDb, protectCavernPeaks: IsCavernLive);
         if (!IsRaw)
         {
             int count = frames * OutputChannels.Length;

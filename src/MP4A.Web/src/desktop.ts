@@ -1,12 +1,12 @@
 export type OutputProfile = {
   route: number; volumeMode: number; memory: boolean; memoryLimitMiB: number; targetRate: number
   outputBits: number; sharper: boolean; dopConfirmed: boolean; minimumPhase: boolean; asioDriver: string | null
-  pauseFadeMilliseconds: number
+  pauseFadeMilliseconds: number; cavernAtmos?: boolean
 }
 export type OutputConfiguration = {
   devices: { id: string; name: string; rate: number; channels: number; hardwareVolume: boolean }[]
   selected: string | null; followDefault: boolean; drivers: string[]; rates: number[]
-  minimumMemory: number; maximumMemory: number; profile: OutputProfile
+  minimumMemory: number; maximumMemory: number; profile: OutputProfile; cavernAvailable?: boolean
 }
 export type SmartFilter = {
   codec: string; minimumRate: number; minimumBits: number; minimumDr: number

@@ -12,6 +12,7 @@ public sealed partial class MainWindow
     private const string MediaOrigin = "https://media.mp4a.glassroom.test/";
     private const string CoverOrigin = MediaOrigin + "cover/";
     private LibraryQuery? webQueueScope;
+    private string? webPlaylistScope;
     private Track[] webQueued = [];
     private Task<WebAlbum[]>? featuredAlbums;
 
@@ -19,12 +20,6 @@ public sealed partial class MainWindow
         string? Artwork, string FirstTrackId, string? ArtworkPreview);
     private sealed record WebPlaylist(string Id, string Title, string Description);
     private sealed record WebLyric(double At, string Text);
-    private static readonly WebPlaylist[] SmartPlaylists =
-    [
-        new("rated", "Top rated", "Tracks rated four stars or higher"),
-        new("played", "Frequently played", "Tracks played at least three times"),
-        new("filtered", "Current smart filter", "Tracks matching the current library filters")
-    ];
 
     private Task<WebAlbum[]> ReadFeaturedAlbumsAsync()
     {
@@ -59,12 +54,28 @@ public sealed partial class MainWindow
         string search = WebText(args, "query").Trim();
         if (kind == "playlists")
         {
-            var saved = SavedFilters().Keys.Order().Select(name => new WebPlaylist("saved:" + name, name, "Saved smart playlist"));
-            var lists = SmartPlaylists.Concat(saved).Where(item => $"{item.Title} {item.Description}".Contains(search,
-                StringComparison.OrdinalIgnoreCase)).ToArray();
+            var lists = ReadPlaylists().Where(item => item.Title.Contains(search, StringComparison.OrdinalIgnoreCase))
+                .Select(item => new WebPlaylist(item.Id, item.Title, $"{item.Tracks.Length} {(item.Tracks.Length == 1 ? "track" : "tracks")}")).ToArray();
             return Task.FromResult<object>(new { items = lists.Skip(offset).Take(limit), total = lists.Length });
         }
-        var query = MakeWebQuery(search, WebText(args, "albumId"), WebText(args, "playlistId"), WebText(args, "folder"));
+        string playlistId = WebText(args, "playlistId");
+        if (kind == "tracks" && playlistId.Length > 0)
+        {
+            var playlist = GetPlaylist(playlistId);
+            return Task.Run<object>(() =>
+            {
+                var items = playlist.Tracks.Select(library.FindTrack).OfType<Track>()
+                    .Where(item => $"{item.Title} {item.Artist} {item.Album}".Contains(search, StringComparison.OrdinalIgnoreCase)).ToArray();
+                var page = items.Skip(offset).Take(limit).ToArray();
+                var covers = thumbnails.ReadCovers(page.Select(item => item.Key));
+                return new { items = page.Select(item => ToWebTrack(item, covers.GetValueOrDefault(item.Key))).ToArray(), total = items.Length };
+            }, libraryLifetime.Token);
+        }
+        var query = MakeWebQuery(search, WebText(args, "albumId"), WebText(args, "folder"));
+        if (kind == "albums" && args.TryGetProperty("discoverAlbums", out var discoverAlbums) && discoverAlbums.ValueKind == JsonValueKind.True)
+            query = new("", new SmartFilter());
+        if (args.TryGetProperty("playlistCandidates", out var candidates) && candidates.ValueKind == JsonValueKind.True)
+            query = new(search, new SmartFilter());
         return Task.Run<object>(() =>
         {
             if (kind == "albums")
@@ -81,25 +92,14 @@ public sealed partial class MainWindow
         }, libraryLifetime.Token);
     }
 
-    private LibraryQuery MakeWebQuery(string search, string albumId, string playlist, string folder)
+    private LibraryQuery MakeWebQuery(string search, string albumId, string folder)
     {
-        var filter = playlist switch
-        {
-            "rated" => new SmartFilter(Rating: 4),
-            "played" => new SmartFilter(Plays: 3),
-            "filtered" => smartFilter,
-            "" => smartFilter,
-            _ when playlist.StartsWith("saved:", StringComparison.Ordinal) &&
-                SavedFilters().TryGetValue(playlist[6..], out var saved) => saved,
-            _ => throw new InvalidOperationException("This smart playlist is unavailable.")
-        };
         if (albumId.Length == 0)
-            return new(search, filter, Folder: folder.Length == 0 ? null : folder,
-                Order: playlist == "played" ? new(LibrarySort.PlayCount, true) : libraryOrder);
+            return new(search, smartFilter, Folder: folder.Length == 0 ? null : folder, Order: libraryOrder);
         var album = JsonSerializer.Deserialize<string[]>(DecodeWebKey(albumId));
         if (album?.Length != 2)
             throw new InvalidOperationException("This album is unavailable.");
-        return new(search, filter, Album: album[0], Edition: album[1]);
+        return new(search, smartFilter, Album: album[0], Edition: album[1]);
     }
 
     private async Task PlayFromGlassroom(JsonElement args)
@@ -113,11 +113,15 @@ public sealed partial class MainWindow
             return;
         }
         await libraryInitialization;
-        var query = MakeWebQuery(WebText(args, "query"), WebText(args, "albumId"), WebText(args, "playlistId"), WebText(args, "folder"));
+        var query = MakeWebQuery(WebText(args, "query"), WebText(args, "albumId"), WebText(args, "folder"));
+        string playlist = WebText(args, "playlistId");
+        if (playlist.Length > 0 && !GetPlaylist(playlist).Tracks.Contains(key, StringComparer.OrdinalIgnoreCase))
+            throw new InvalidOperationException("This track is no longer in the playlist.");
         var item = await FindWebTrackAsync(key);
         var available = ResolvePlaybackTrack(item);
         webQueued = [];
         webQueueScope = query;
+        webPlaylistScope = playlist.Length == 0 ? null : playlist;
         ResetPlaybackOrder(keepCurrent: false);
         DisplayTrack(available);
         await StartAsync(0);

@@ -15,6 +15,7 @@ public sealed partial class MainWindow
             return null;
         string mode = session.OutputRoute switch
         {
+            Route.Binaural when session.IsCavernLive => "Cavern Atmos live",
             Route.Binaural => "Shared binaural",
             Route.Downmix => "Shared stereo",
             Route.Cable => "Shared 7.1",
@@ -76,11 +77,11 @@ public sealed partial class MainWindow
         var format = session.WaveFormat;
         var route = new SignalRoute(session.OutputRoute, session.Device, format.SampleRate, session.OutputBits,
             format.BitsPerSample, session.SourceChannels, session.OutputChannels, session.AsioDriver,
-            session.MinimumPhase, session.ImpulsePath);
+            session.MinimumPhase, session.ImpulsePath, session.IsCavernLive);
         var report = SignalPathReport.Describe(current, route, snapshot, HardwareVolume);
         string notice = !applied ? "Configured route. Waiting for the first audio block."
             : pending && session.IsProcessed ? "Showing delivered blocks. New DSP settings are still queued."
-            : session.State == PlaybackState.Paused ? "Paused. Showing the last delivered audio block." : "";
+            : session.State == PlaybackState.Paused ? "Paused. Showing the last delivered audio block." : session.CavernFallback ?? "";
         bool asio = session.OutputRoute == Route.NativeDsd;
         double? rate = asio ? session.ReadAsioSampleRate() : null;
         HardwareOutput? hardware = null;
@@ -89,7 +90,8 @@ public sealed partial class MainWindow
             try { hardware = await Task.Run(() => HardwareOutput.Read(session.Device.Id)); }
             catch (Exception error) { Diagnostics.Write("Reading hardware controls", error); }
         }
-        return ReferenceEquals(session, playback) && current.Key == track?.Key ? new { report, notice, asio, rate, hardware } : null;
+        return ReferenceEquals(session, playback) && current.Key == track?.Key
+            ? new { report, notice, asio, rate, hardware, session.Underruns } : null;
     }
 
     private void SetHardwareMute(bool muted)

@@ -1,9 +1,9 @@
-import { Compass, Disc3, FilePlus2, FolderOpen, Keyboard, LibraryBig, ListFilter, ListMusic, RefreshCw, Search, Settings as SettingsIcon, X } from 'lucide-react'
+import { Compass, Disc3, FolderOpen, LibraryBig, ListFilter, ListMusic, Search, Settings as SettingsIcon, X } from 'lucide-react'
 import { AnimatePresence, LayoutGroup, motion, MotionConfig } from 'motion/react'
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Ambient, useAmbient } from './Ambient'
-import type { DesktopAction } from './bridge'
+import type { DesktopAction, Playlist } from './bridge'
 import { CatalogView } from './Library'
 import type { BrowsePosition, Detail, Route } from './Library'
 import { LibraryTools } from './LibraryTools'
@@ -13,6 +13,7 @@ import { FileTools } from './FileTools'
 import { OutputSettings } from './OutputSettings'
 import { SignalTools } from './SignalTools'
 import { Settings } from './Settings'
+import { AddPlaylistTracks, CreatePlaylist } from './PlaylistTools'
 import { ToolDialog } from './ToolDialog'
 import { Dock, IconButton, NowPlaying, QueueRail, spring } from './NowPlaying'
 import { Player, usePlayer, useResource } from './player'
@@ -30,6 +31,7 @@ const queueRailMedia = '(min-width: 1160px)'
 export function App({ player }: { player: Player }) {
   const [route, setRoute] = useState<Route>('Discover')
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [playlistDialog, setPlaylistDialog] = useState<'create' | Playlist>()
   const [detail, setDetail] = useState<Detail | null>(null)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -51,9 +53,10 @@ export function App({ player }: { player: Player }) {
   const ambient = useAmbient(track?.artwork)
   const catalogRevision = desktop?.catalogRevision
   const browseScope = route === 'Browse' ? JSON.stringify([query, folder, browseFilterRevision]) : ''
-  const loadPlaylists = useCallback(() => player.bridge.request('library', { kind: 'playlists', offset: 0, limit: 5 }),
+  const loadPlaylists = useCallback(() => player.bridge.request('library', { kind: 'playlists', offset: 0, limit: 60 }),
     [player, catalogRevision])
   const { data: playlists } = useResource(loadPlaylists)
+  const userPlaylists = playlists?.items.filter(item => 'description' in item) ?? []
   const desktopAction = (action: DesktopAction) => notify(player.send('desktop', { action }))
 
   const notify = useCallback((operation: Promise<unknown>) => {
@@ -111,7 +114,7 @@ export function App({ player }: { player: Player }) {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || tool) return
+      if (event.defaultPrevented || event.isComposing || tool || playlistDialog) return
       const host = player.snapshot().desktop
       if (host && event.key === 'F11') {
         event.preventDefault()
@@ -139,7 +142,12 @@ export function App({ player }: { player: Player }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [player, notify, tool, expanded, wide, showRail, openSearch])
+  }, [player, notify, tool, playlistDialog, expanded, wide, showRail, openSearch])
+
+  function openPlaylist(item: Playlist) {
+    navigate('Playlists')
+    setDetail({ kind: 'playlist', item })
+  }
 
   function navigate(next: Route) {
     setSettingsOpen(false)
@@ -178,26 +186,19 @@ export function App({ player }: { player: Player }) {
                 <Icon size={19} /><span>{title}</span>
               </button>)}
             </nav>
-            {playlists?.items.some(item => 'description' in item) && <nav className="playlist-shortcuts" aria-label="Playlist shortcuts">
-              {playlists.items.filter(item => 'description' in item).map(item => <button key={item.id}
-                type="button" className="playlist-shortcut" title={item.title} onClick={() => {
-                  navigate('Playlists')
-                  setDetail({ kind: 'playlist', item })
-                }}>{item.title}</button>)}
+            {!!userPlaylists.length && <nav className="playlist-shortcuts" aria-label="Playlist shortcuts">
+              {userPlaylists.slice(0, 5).map(item => <button key={item.id}
+                type="button" className="playlist-shortcut" title={item.title} onClick={() => openPlaylist(item)}>{item.title}</button>)}
             </nav>}
             {desktop && <nav className="desktop-nav" aria-label="Desktop tools">
               {desktop.mediaToolsAvailable === false && <button className="nav-item" title="Set up FFmpeg" onClick={() => desktopAction('setupFFmpeg')}><FolderOpen size={19} /><span>Set up FFmpeg</span></button>}
-              <button className="nav-item" title="Add files" onClick={() => desktopAction('addFiles')}><FilePlus2 size={19} /><span>Add files</span></button>
-              <button className="nav-item" title="Watch folder" onClick={() => desktopAction('watchFolder')}><FolderOpen size={19} /><span>Watch folder</span></button>
-              <button className="nav-item" title="Reindex library" onClick={() => desktopAction('reindex')}><RefreshCw size={19} /><span>Reindex library</span></button>
               <button className="nav-item" title="Library tools" onClick={() => setTool('Library tools')}><ListFilter size={19} /><span>Library tools</span></button>
-              <button className="nav-item" title="Keyboard shortcuts" onClick={() => setTool('Keyboard shortcuts')}><Keyboard size={19} /><span>Keyboard shortcuts</span></button>
               <button className="nav-item" title="Settings" aria-current={settingsOpen ? 'page' : undefined}
                 onClick={() => setSettingsOpen(true)}><SettingsIcon size={19} /><span>Settings</span></button>
               <div className="desktop-output" title={desktop.output}>{desktop.output}</div>
             </nav>}
           </aside>
-          <main className="main-panel">{settingsOpen ? <Settings player={player} notify={notify} open={setTool} /> : <>
+          <main className="main-panel">{settingsOpen ? <Settings player={player} notify={notify} open={setTool} desktopAction={desktopAction} /> : <>
             <header className="toolbar">
               <div className="search">
                 <Search size={17} aria-hidden="true" />
@@ -218,6 +219,19 @@ export function App({ player }: { player: Player }) {
                 initial={{ opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.17 }}>
                 <CatalogView bridge={player.bridge} revision={catalogRevision ?? 0} route={route} query={query} folder={folder} detail={detail} open={setDetail} back={() => setDetail(null)}
+                  playlists={userPlaylists} openPlaylist={openPlaylist}
+                  playlistTools={desktop ? {
+                    create: () => setPlaylistDialog('create'),
+                    import: () => notify(player.bridge.request('importPlaylist', {}).then(result => {
+                      if (result) {
+                        openPlaylist(result.playlist)
+                        if (result.skipped) setError(`Skipped ${result.skipped} unavailable or unsupported entries.`)
+                      }
+                    })),
+                    add: item => setPlaylistDialog(item),
+                    remove: (playlistId, trackId) => notify(player.send('editPlaylist', { playlistId, trackId, action: 'remove' })),
+                    export: id => notify(player.send('exportPlaylist', { id }))
+                  } : undefined}
                   browsePosition={route === 'Browse' && !detail ? browsePosition : undefined} browseScope={browseScope}
                   recent={player.recentTracks()} playingTrackId={playing ? track?.id : undefined}
                   play={(id, albumId, playlistId) => notify(player.send('play', { id, ...(albumId && { albumId }), ...(playlistId && { playlistId }),
@@ -248,6 +262,13 @@ export function App({ player }: { player: Player }) {
           {tool === 'Keyboard shortcuts' && <dl className="tool-details tool-card">
             {keyboardShortcuts.map(([keys, action]) => <Fragment key={keys}><dt><kbd>{keys}</kbd></dt><dd>{action}</dd></Fragment>)}
           </dl>}
+        </ToolDialog>}
+        {playlistDialog && <ToolDialog title={playlistDialog === 'create' ? 'New playlist' : 'Add tracks to ' + playlistDialog.title}
+          close={() => setPlaylistDialog(undefined)}>
+          {playlistDialog === 'create' ? <CreatePlaylist create={title => player.bridge.request('createPlaylist', { title }).then(item => {
+            setPlaylistDialog(undefined)
+            openPlaylist(item)
+          })} /> : <AddPlaylistTracks bridge={player.bridge} playlist={playlistDialog} />}
         </ToolDialog>}
         {error && <div className="toast glass" role="alert">{error}<IconButton label="Dismiss error" action={() => setError('')}><X size={17} /></IconButton></div>}
       </div>

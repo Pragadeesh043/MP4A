@@ -1,12 +1,16 @@
 import { useCallback } from 'react'
+import type { DesktopAction } from './bridge'
 import { Player, useResource } from './player'
 import type { Notify } from './NowPlaying'
 
 const repository = 'https://github.com/Pragadeesh043/MP4A'
+const cavernRepository = 'https://github.com/VoidXH/Cavern'
 const links = [['Repository', 'repository', ''], ['Releases', 'releases', '/releases'], ['Issues', 'issues', '/issues']] as const
+const libraryActions = [['Add files', 'addFiles'], ['Add folder', 'watchFolder'], ['Reindex library', 'reindex']] as const
 
-export function Settings({ player, notify, open }: {
+export function Settings({ player, notify, open, desktopAction }: {
   player: Player; notify: Notify; open: (tool: 'Output settings' | 'DSP' | 'Keyboard shortcuts') => void
+  desktopAction: (action: DesktopAction) => void
 }) {
   const load = useCallback(() => player.bridge.request('appInfo', {}), [player])
   const { data, error } = useResource(load)
@@ -23,6 +27,25 @@ export function Settings({ player, notify, open }: {
           event.preventDefault()
           notify(player.send('openRepository', { page }))
         }}>{label}</a>)}</div>
+      {data?.cavernAvailable && <div className="settings-credit">
+        <h3>A huge thank you to Bence Sgánetz and the Cavern project</h3>
+        <p>MP4A uses Cavern to decode Dolby Digital Plus Atmos (E-AC-3 JOC) objects and render them live to binaural stereo for headphones.</p>
+        <a className="load-more" href={cavernRepository} onClick={event => {
+          event.preventDefault()
+          notify(player.send('openRepository', { page: 'cavern' }))
+        }}>Cavern on GitHub</a>
+        <h3>Licenses</h3>
+        <p>Permission was explicitly granted to use Cavern in the bounds of this application.</p>
+        <a className="load-more" href={cavernRepository + '/blob/master/LICENSE.md'} onClick={event => {
+          event.preventDefault()
+          notify(player.send('openRepository', { page: 'cavernLicense' }))
+        }}>Cavern license</a>
+      </div>}
+    </section>
+    <section className="tool-card">
+      <h2>Library</h2>
+      <div className="tool-actions">{libraryActions.map(([label, action]) =>
+        <button type="button" className="load-more" key={action} onClick={() => desktopAction(action)}>{label}</button>)}</div>
     </section>
     <section className="tool-card">
       <h2>Player preferences</h2>

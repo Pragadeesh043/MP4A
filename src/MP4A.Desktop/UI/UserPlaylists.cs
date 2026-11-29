@@ -1,0 +1,113 @@
+using System.Text.Json;
+using Windows.Storage.Pickers;
+using WinRT.Interop;
+
+namespace Soundroom;
+
+public sealed partial class MainWindow
+{
+    private const string PlaylistsSetting = "user-playlists";
+    private sealed record UserPlaylist(string Id, string Title, string[] Tracks);
+
+    private UserPlaylist[] ReadPlaylists() => library.Get<UserPlaylist[]>(PlaylistsSetting) ?? [];
+
+    private UserPlaylist GetPlaylist(string id) => ReadPlaylists().FirstOrDefault(item => item.Id == id)
+        ?? throw new InvalidOperationException("This playlist is unavailable.");
+
+    private WebPlaylist CreatePlaylist(string name, string[]? tracks = null)
+    {
+        string title = name.Trim();
+        if (title.Length is < 1 or > 120)
+            throw new InvalidOperationException("Enter a playlist name with 1 to 120 characters.");
+        var item = new UserPlaylist(Guid.NewGuid().ToString("N"), title, tracks ?? []);
+        library.Put(PlaylistsSetting, ReadPlaylists().Append(item).ToArray());
+        RefreshLibrary();
+        return new(item.Id, item.Title, "");
+    }
+
+    private void EditPlaylist(JsonElement args)
+    {
+        string id = WebText(args, "playlistId");
+        string trackId = WebText(args, "trackId");
+        var items = ReadPlaylists();
+        int index = Array.FindIndex(items, item => item.Id == id);
+        if (index < 0)
+            throw new InvalidOperationException("This playlist is unavailable.");
+        var item = items[index];
+        string[] tracks = WebText(args, "action") switch
+        {
+            "add" when library.FindTrack(trackId) is { Missing: false } =>
+                item.Tracks.Append(trackId).Distinct(StringComparer.OrdinalIgnoreCase).ToArray(),
+            "add" => throw new InvalidOperationException("This track is unavailable."),
+            "remove" => item.Tracks.Where(key => !key.Equals(trackId, StringComparison.OrdinalIgnoreCase)).ToArray(),
+            _ => throw new InvalidOperationException("Unknown playlist action.")
+        };
+        items[index] = item with { Tracks = tracks };
+        library.Put(PlaylistsSetting, items);
+        if (webPlaylistScope == id)
+            ResetPlaybackOrder();
+        RefreshLibrary();
+    }
+
+    private async Task<object?> ImportPlaylistAsync()
+    {
+        var picker = new FileOpenPicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        picker.FileTypeFilter.Add(".m3u");
+        picker.FileTypeFilter.Add(".m3u8");
+        var file = await picker.PickSingleFileAsync();
+        if (file is null || !await EnsureFFmpegAsync())
+            return null;
+        string[] entries = await PlaylistFiles.ReadEntriesAsync(file.Path, libraryLifetime.Token);
+        var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var tracks = new List<string>();
+        int skipped = 0;
+        foreach (string entry in entries)
+        {
+            try
+            {
+                string path = PlaylistFiles.ResolveEntry(file.Path, entry);
+                string extension = Path.GetExtension(path);
+                if (!File.Exists(path) || !Media.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+                    extension.Equals(".iso", StringComparison.OrdinalIgnoreCase) || extension.Equals(".cue", StringComparison.OrdinalIgnoreCase))
+                {
+                    skipped++;
+                    continue;
+                }
+                var track = library.FindTrack(path) ?? library.LegacyTrack(path, 0);
+                if (track is null || track.Missing)
+                {
+                    track = await Media.ProbeAsync(path);
+                    SaveTrack(track);
+                }
+                if (keys.Add(track.Key))
+                    tracks.Add(track.Key);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                skipped++;
+                Diagnostics.Write("Reading a playlist entry", error);
+            }
+        }
+        var playlist = CreatePlaylist(Path.GetFileNameWithoutExtension(file.Name), tracks.ToArray());
+        return new { playlist, skipped };
+    }
+
+    private async Task ExportPlaylistAsync(string id)
+    {
+        var playlist = GetPlaylist(id);
+        var picker = new FileSavePicker();
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
+        picker.SuggestedFileName = string.Concat(playlist.Title.Select(c => Path.GetInvalidFileNameChars().Contains(c) ? '_' : c));
+        picker.FileTypeChoices.Add("M3U8 playlist", [".m3u8"]);
+        picker.FileTypeChoices.Add("M3U playlist", [".m3u"]);
+        var file = await picker.PickSaveFileAsync();
+        if (file is null)
+            return;
+        var paths = playlist.Tracks.Select(library.FindTrack).OfType<Track>().Select(WithMountedPath)
+            .Where(track => track.CueIndex == 0 && !track.Missing && File.Exists(track.Path)).Select(track => track.Path).ToArray();
+        await PlaylistFiles.WriteAsync(file.Path, paths, libraryLifetime.Token);
+        if (paths.Length < playlist.Tracks.Length)
+            status = $"Exported {paths.Length} entries. Skipped {playlist.Tracks.Length - paths.Length} unavailable files or cue segments.";
+    }
+}

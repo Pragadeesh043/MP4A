@@ -60,6 +60,10 @@ export function OutputSettings({ player }: { player: Player }) {
           <label>Output mode<select value={draft.route} onChange={event => update('route', Number(event.target.value))}>
             {routes.map((route, index) => <option key={route} value={index}>{route}</option>)}
           </select></label>
+          {data.cavernAvailable && draft.route === 0 && <label className="tool-check">
+            <input type="checkbox" checked={draft.cavernAtmos ?? false} onChange={event => update('cavernAtmos', event.target.checked)} />
+            Use Cavern for Dolby Digital Plus Atmos
+          </label>}
           <label>Volume mode<select value={draft.volumeMode} onChange={event => update('volumeMode', Number(event.target.value))}>
             <option value={0}>Digital volume</option><option value={1}>Fixed line-out</option>
             {active?.hardwareVolume && <option value={2}>DAC hardware volume</option>}

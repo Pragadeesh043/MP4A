@@ -5,12 +5,27 @@ import { IconButton } from './NowPlaying'
 
 export function ToolDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const startedOutside = useRef(false)
   useEffect(() => {
     const element = dialog.current
     element?.showModal()
     return () => { element?.close() }
   }, [])
-  return <dialog ref={dialog} className="tool-dialog glass" aria-label={title} onCancel={event => { event.preventDefault(); close() }}>
+  function outside(element: HTMLDialogElement, x: number, y: number) {
+    const { left, right, top, bottom } = element.getBoundingClientRect()
+    return x < left || x > right || y < top || y > bottom
+  }
+  return <dialog ref={dialog} className="tool-dialog glass" aria-label={title}
+    onCancel={event => { event.preventDefault(); close() }}
+    onPointerDown={event => {
+      startedOutside.current = event.target === event.currentTarget &&
+        outside(event.currentTarget, event.clientX, event.clientY)
+    }}
+    onClick={event => {
+      if (startedOutside.current && event.target === event.currentTarget &&
+          outside(event.currentTarget, event.clientX, event.clientY)) close()
+      startedOutside.current = false
+    }}>
     <header className="tool-header"><h2>{title}</h2><IconButton label={'Close ' + title} action={close}><X size={19} /></IconButton></header>
     <div className="tool-content">{children}</div>
   </dialog>

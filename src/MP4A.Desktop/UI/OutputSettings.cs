@@ -8,7 +8,7 @@ internal enum VolumeMode { Digital, Fixed, Hardware }
 internal sealed record OutputProfile(Route Route, VolumeMode VolumeMode = VolumeMode.Digital, double Volume = 75,
     bool Memory = false, int TargetRate = 0, int OutputBits = 24, bool Sharper = false,
     bool DopConfirmed = false, DspSettings? Dsp = null, bool MinimumPhase = false, string? AsioDriver = null,
-    int MemoryLimitMiB = RamPlaybackBudget.DefaultLimitMiB, int PauseFadeMilliseconds = 400);
+    int MemoryLimitMiB = RamPlaybackBudget.DefaultLimitMiB, int PauseFadeMilliseconds = 400, bool CavernAtmos = false);
 
 public sealed partial class MainWindow
 {
@@ -131,9 +131,10 @@ public sealed partial class MainWindow
         {
             devices = outputDevices, selected = outputDevice?.Id, followDefault, drivers, rates = OutputRates,
             minimumMemory = RamPlaybackBudget.MinimumLimitMiB, maximumMemory = RamPlaybackBudget.MaximumLimitMiB,
+            cavernAvailable = CavernSource.Available,
             profile = new { outputProfile.Route, outputProfile.VolumeMode, outputProfile.Memory, outputProfile.MemoryLimitMiB,
                 outputProfile.TargetRate, outputProfile.OutputBits, outputProfile.Sharper, outputProfile.DopConfirmed,
-                outputProfile.MinimumPhase, outputProfile.AsioDriver, outputProfile.PauseFadeMilliseconds }
+                outputProfile.MinimumPhase, outputProfile.AsioDriver, outputProfile.PauseFadeMilliseconds, outputProfile.CavernAtmos }
         };
     }
 

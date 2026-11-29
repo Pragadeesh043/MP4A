@@ -10,15 +10,18 @@
 
 ### Local Library & Navigation
 
-- **Import and browse.** Watch folders, add individual files, or reindex the library. Browse albums and editions, filter by folder, or sort tracks by artist or album artist. Discover rotates featured albums and shows recently played tracks.
+- **Import and browse.** Add folders or individual files, or reindex the library from **Settings**. Browse albums and editions, filter by folder, or sort tracks by artist or album artist. Discover shows recently played tracks and rotates through the library in Cover Flow every four seconds.
+- **Discover Cover Flow.** Open an album by clicking its cover. Browse with the arrow keys when a cover has focus. The dark backdrop follows the centered album’s colors, and reduced motion turns off automatic rotation and background drift.
+- **Playlists.** Create named playlists, add tracks from your library, and remove entries with the minus button. Your playlists appear on Discover and in the sidebar. The Playlists view imports and exports UTF-8 `.m3u` and `.m3u8` files containing local audio paths.
 - **Search and playlists.** Press `Ctrl+K` to search the current view as you type. Music searches match titles, artists, albums, and metadata tags. Open **Top rated** (four stars or more) or **Frequently played** (three plays or more), or save filters for codec, sample rate, bit depth, dynamic range, genre, year, rating, and play count as smart playlists.
 - **Up Next.** Add, play, or remove queued tracks ahead of the current album, playlist, or library order. Shuffle playback or use Windows media keys for play, pause, next, previous, and stop.
-- **Keyboard shortcuts.** Press Space to play or pause, Left or Right to seek five seconds, and hold Shift to seek 30 seconds. Up and Down adjust volume where the output supports it. Press `M` to mute or restore volume, `S` to toggle shuffle, and Escape to close the active panel. Open **Keyboard shortcuts** in the sidebar for the full list.
+- **Keyboard shortcuts.** Press Space to play or pause, Left or Right to seek five seconds, and hold Shift to seek 30 seconds. Up and Down adjust volume where the output supports it. Press `M` to mute or restore volume, `S` to toggle shuffle, and Escape to close the active panel. Open **Settings → Keyboard shortcuts** for the full list.
 - **Formats.** Play E-AC-3 (Dolby Digital Plus) in M4A with the bundled decoder, along with FLAC, ALAC, WAV, AIFF/AIFC, WavPack, APE, TAK, AAC, MP3, Opus, Ogg Vorbis, Musepack, DSF, and DSDIFF. Open CUE sheets as individual tracks and import SACD ISOs with the optional helper below.
 
 ### Windows Audio Output & Bit-Perfect Playback
 
 - **PCM output.** Use shared stereo, binaural headphones with Steam Audio HRTF, or 7.1 output for a device or HeSuVi. WASAPI Exclusive direct PCM negotiates sample rate and bit depth per track and preserves decoded integer samples during playback, with DSP bypassed. Exclusive DSP mode adds double-precision resampling with linear or minimum phase and optional dither or noise shaping.
+- **Dolby Digital Plus Atmos for headphones.** Cavern-enabled builds can render local 48 kHz E-AC-3 JOC tracks live. In **Output settings → Binaural headphones**, enable **Use Cavern for Dolby Digital Plus Atmos** for your headphone output and save. Signal Inspector identifies live Cavern playback. Credits and license details are in **Settings → About**.
 - **DSD output.** Play uncompressed DSD via WASAPI Exclusive DSD over PCM (DoP) with a compatible DAC, or via native DSD with a compatible 64-bit ASIO driver. DSD decoding to PCM is also available.
 - **Playback and profiles.** Play compatible neighboring tracks gaplessly, preload tracks within a configurable RAM limit, and adjust PCM pause and resume fades. Save per-device routing, DSP, and volume settings, including digital volume, fixed line-out, and hardware volume and mute where supported.
 - **Signal path.** The live pill distinguishes the source format and rate from the PCM output rate when they differ. Open the Signal Inspector for processing stages and available hardware readback, including the 3 dB of headroom applied before sample-rate conversion in Shared 7.1.
@@ -55,7 +58,7 @@
 
 Windows 11 x64 is the target platform. The installer and Store package bundle FFmpeg, FFprobe, .NET, and the Windows App SDK runtime. The interface requires WebView2 Evergreen. If prompted, install the runtime and choose **Reload Glassroom**. [Download WebView2](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
 
-Open MP4A and choose **Watch folder** or **Add files** to start building your library.
+Open **Settings** and choose **Add folder** or **Add files** to start building your library.
 
 For SACD ISO import, place the optional `sacd_extract.exe` in the installed `Tools/SACD` folder or on `PATH`. [Download the SACD helper](https://github.com/EuFlo/sacd-ripper/releases/tag/0.3.9.3b)
 
