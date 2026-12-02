@@ -1,9 +1,8 @@
-import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { loadArtwork } from './artworkResource'
 
-const fallback = ['67 142 177', '165 92 56', '93 76 139']
+const fallback = ['67 142 177', '165 92 56']
 const palettes = new Map<string, Promise<string[]>>()
 
 async function extractPalette(url: string) {
@@ -36,13 +35,13 @@ async function extractPalette(url: string) {
   for (const rgb of sorted) {
     if (selected.every(color => Math.hypot(...rgb.map((value, index) => value - color[index])) > 54)) {
       selected.push(rgb)
-      if (selected.length === 3) break
+      if (selected.length === fallback.length) break
     }
   }
   return fallback.map((color, index) => (selected[index] ?? selected[0])?.map(Math.round).join(' ') ?? color)
 }
 
-const defaultLayer = { source: '', colors: fallback }
+const defaultLayer = { colors: fallback, hasArtwork: false }
 
 export function useAmbient(artwork?: string) {
   const [layer, setLayer] = useState(defaultLayer)
@@ -68,7 +67,7 @@ export function useAmbient(artwork?: string) {
         palettes.set(url, cached)
       }
       const colors = await cached
-      if (!request.signal.aborted) setLayer({ source: url, colors })
+      if (!request.signal.aborted) setLayer({ colors, hasArtwork: colors !== fallback })
     }).catch(() => { if (!request.signal.aborted) setLayer(defaultLayer) })
     return () => request.abort()
   }, [artwork])
@@ -76,20 +75,15 @@ export function useAmbient(artwork?: string) {
   return artwork ? layer : defaultLayer
 }
 
-export function Ambient({ layer }: { layer: typeof defaultLayer }) {
-  return <div className="ambient" aria-hidden="true">
-    <AnimatePresence initial={false}>
-      <AmbientLayer key={layer.source} colors={layer.colors} />
-    </AnimatePresence>
-  </div>
-}
+export function Ambient({ layer, player = false, tinted = false }: {
+  layer: typeof defaultLayer
+  player?: boolean
+  tinted?: boolean
+}) {
+  const colors = player || (tinted && layer.hasArtwork) ? layer.colors : ['41 41 41', '26 26 26']
+  return <div className={player ? 'ambient player-ambient' : 'ambient shell-ambient'} aria-hidden="true" style={{
+    '--player-glow-primary': 'rgb(' + colors[0] + ')',
+    '--player-glow-secondary': 'rgb(' + colors[1] + ')'
+  } as CSSProperties} />
 
-function AmbientLayer({ colors }: { colors: string[] }) {
-  const style = {
-    '--ambient-a': colors[0],
-    '--ambient-b': colors[1],
-    '--ambient-c': colors[2],
-  } as CSSProperties
-  return <motion.div className="ambient-layer" style={style} initial={{ opacity: 0 }}
-    animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.6 }} />
 }

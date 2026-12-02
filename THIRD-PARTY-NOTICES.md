@@ -4,6 +4,7 @@ MP4A's original code is available under the [MIT license](LICENSE). The dependen
 
 - The desktop app uses .NET, the Windows App SDK, WebView2, NAudio, and Microsoft.Data.Sqlite with SQLitePCLRaw. See the package references in [MP4A.Desktop.csproj](src/MP4A.Desktop/MP4A.Desktop.csproj).
 - The web interface uses React, Motion, TanStack Virtual, Tailwind CSS, and Lucide. See [package-lock.json](src/MP4A.Web/package-lock.json) for exact versions.
+- The interface bundles Inter Variable via Fontsource under the SIL Open Font License 1.1.
 - The app bundles Steam Audio. See its [license](src/MP4A.Desktop/Native/SteamAudio-LICENSE.md) and [third-party notices](src/MP4A.Desktop/Native/SteamAudio-THIRDPARTY.md). The installer includes copies under `Native`.
 - Cavern-enabled builds use [Cavern](https://github.com/VoidXH/Cavern) by [Bence Sgánetz](https://en.sbence.hu/) for binaural playback of Dolby Digital Plus Atmos. The build includes the [Cavern license](https://github.com/VoidXH/Cavern/blob/master/LICENSE.md) under `licenses/Cavern`. Permission was explicitly granted to use Cavern in the bounds of this application.
 - The optional C++ example uses the WebView2 SDK and nlohmann/json. See [the example build](examples/native-host/native/CMakeLists.txt).

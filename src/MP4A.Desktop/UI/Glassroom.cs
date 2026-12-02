@@ -24,7 +24,8 @@ public sealed partial class MainWindow
 
     private sealed record WebSignalPath(string Mode, bool Dsp, int? PcmRate);
     private sealed record WebStatus(string? Key, bool Playing, bool Pausing, double Volume, bool VolumeEnabled, string Status,
-        int CatalogRevision, string Output, bool Shuffled, bool Fullscreen, WebSignalPath? SignalPath, bool MediaToolsAvailable);
+        int CatalogRevision, int QueueRevision, string Output, bool Shuffled, bool RepeatOne, bool Fullscreen, bool CustomCaption,
+        WebSignalPath? SignalPath, bool MediaToolsAvailable);
     private sealed record WebTrack(string Id, string Title, string Artist, string AlbumId, string Album,
         string? Artwork, double Duration, int Number, string Codec, int Rate, int SourceRate, int Bits, int Channels, long BitRate, string? ArtworkPreview);
 
@@ -49,6 +50,7 @@ public sealed partial class MainWindow
         view.CoreWebView2Initialized += RecordInitialization;
         try
         {
+            Grid.SetRow(view, 1);
             WindowSurface.Children.Add(view);
             CoreWebView2Environment environment;
             try
@@ -163,7 +165,7 @@ public sealed partial class MainWindow
             object? data = await HandleGlassroomRequest(method, args);
             if (!ready || glassroom is null)
                 return;
-            if (method is "play" or "pause" or "seek" or "next" or "previous" or "volume" or "enqueue" or "remove" or "jump" or "selectOutput" or "saveOutput")
+            if (method is "play" or "pause" or "seek" or "next" or "previous" or "volume" or "enqueue" or "remove" or "jump" or "selectOutput" or "saveOutput" or "createPlaylist" or "editPlaylist" or "deletePlaylist")
                 PublishWebState(force: true);
             PostGlassroom(new { v = 1, id, ok = true, result = data });
         }
@@ -209,11 +211,17 @@ public sealed partial class MainWindow
                 return WebPlayback(ReadWebStatus());
             case "createPlaylist":
                 await libraryInitialization;
-                return CreatePlaylist(WebText(args, "title"));
+                return CreatePlaylistFromWeb(args);
             case "editPlaylist":
                 await libraryInitialization;
-                EditPlaylist(args);
+                return EditPlaylist(args);
+            case "deletePlaylist":
+                await libraryInitialization;
+                DeletePlaylist(WebText(args, "id"));
                 break;
+            case "shufflePreview":
+                await libraryInitialization;
+                return await ReadShufflePreview();
             case "importPlaylist":
                 await libraryInitialization;
                 return await ImportPlaylistAsync();
@@ -319,6 +327,10 @@ public sealed partial class MainWindow
                 ToggleShuffle();
                 PublishWebState(force: true);
                 break;
+            case "repeatOne":
+                ToggleRepeatOne();
+                PublishWebState(force: true);
+                break;
             default: throw new InvalidOperationException("Unknown desktop action.");
         }
     }
@@ -346,8 +358,8 @@ public sealed partial class MainWindow
     private WebStatus ReadWebStatus() =>
         new(track?.Key, playback?.State == PlaybackState.Playing, playback?.State == PlaybackState.Playing && !playbackRequested,
             outputVolume / 100, volumeEnabled, status,
-            webCatalogRevision, outputDevice?.Name ?? "", shuffleEnabled, AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen,
-            ReadWebSignalPath(), mediaToolsAvailable);
+            webCatalogRevision, Volatile.Read(ref queueRevision), outputDevice?.Name ?? "", shuffleEnabled, repeatOne, AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen,
+            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable);
 
     private double WebPosition() => playback?.Position ?? resumePosition;
 
@@ -366,8 +378,8 @@ public sealed partial class MainWindow
             state.Volume,
             queue,
             queueIndex = current is null ? -1 : 0,
-            desktop = new { state.Status, state.VolumeEnabled, state.CatalogRevision, state.Output, state.Shuffled, state.Fullscreen,
-                state.SignalPath, state.MediaToolsAvailable }
+            desktop = new { state.Status, state.VolumeEnabled, state.CatalogRevision, state.QueueRevision, state.Output, state.Shuffled, state.RepeatOne, state.Fullscreen,
+                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable }
         };
     }
 

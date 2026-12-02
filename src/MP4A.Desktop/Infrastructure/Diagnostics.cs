@@ -35,7 +35,9 @@ internal static class Diagnostics
         return $"{operation}: {(line.Length > 320 ? line[..320] + "…" : line)}";
     }
 
-    public static void Write(string operation, Exception error)
+    public static void Write(string operation, Exception error) => Write(operation, error.ToString());
+
+    public static void Write(string operation, string detail)
     {
         lock (Gate)
         {
@@ -44,11 +46,11 @@ internal static class Diagnostics
                 Directory.CreateDirectory(Path.GetDirectoryName(LogFile)!);
                 if (File.Exists(LogFile) && new FileInfo(LogFile).Length >= 1024 * 1024)
                     File.Move(LogFile, LogFile + ".1", overwrite: true);
-                File.AppendAllText(LogFile, $"[{DateTimeOffset.Now:O}] {operation}\n{error}\n\n");
+                File.AppendAllText(LogFile, $"[{DateTimeOffset.Now:O}] {operation}\n{detail}\n\n");
             }
             catch (Exception logError) when (logError is IOException or UnauthorizedAccessException)
             {
-                System.Diagnostics.Trace.WriteLine($"{operation}: {error}");
+                System.Diagnostics.Trace.WriteLine($"{operation}: {detail}");
             }
         }
     }

@@ -34,7 +34,7 @@ export type Album = {
 
 export type Playlist = { id: string; title: string; description: string }
 export type Lyric = { at: number; text: string }
-export type DesktopAction = 'addFiles' | 'watchFolder' | 'reindex' | 'fullscreen' | 'shuffle' | 'setupFFmpeg'
+export type DesktopAction = 'addFiles' | 'watchFolder' | 'reindex' | 'fullscreen' | 'shuffle' | 'repeatOne' | 'setupFFmpeg'
 export type Playback = {
   track: Track | null
   playing: boolean
@@ -44,7 +44,7 @@ export type Playback = {
   queue: Track[]
   queueIndex: number
   liveSignal?: boolean
-  desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; output: string; shuffled: boolean; fullscreen?: boolean
+  desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; queueRevision: number; output: string; shuffled: boolean; repeatOne?: boolean; fullscreen?: boolean; customCaption?: boolean
     signalPath?: { mode: string; dsp: boolean; pcmRate?: number | null } | null; mediaToolsAvailable?: boolean }
 }
 
@@ -62,8 +62,10 @@ export type LibraryQuery = {
 
 export type Page = { items: (Album | Track | Playlist)[]; total: number }
 export type Commands = {
-  createPlaylist: { args: { title: string }; result: Playlist }
-  editPlaylist: { args: { playlistId: string; trackId: string; action: 'add' | 'remove' }; result: null }
+  createPlaylist: { args: { title: string; trackId?: string }; result: Playlist }
+  editPlaylist: { args: { playlistId: string; trackId: string; action: 'add' | 'remove' }; result: boolean }
+  deletePlaylist: { args: { id: string }; result: null }
+  shufflePreview: { args: Record<string, never>; result: Track[] }
   importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number } | null }
   exportPlaylist: { args: { id: string }; result: null }
   appInfo: { args: Record<string, never>; result: { version: string | null; cavernAvailable?: boolean } }

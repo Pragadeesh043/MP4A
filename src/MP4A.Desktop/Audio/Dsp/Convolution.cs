@@ -37,6 +37,12 @@ internal sealed class StereoConvolution(ImpulseResponse impulse)
         right.Apply(samples, frames, 1);
     }
 
+    public void Reset()
+    {
+        left.Reset();
+        right.Reset();
+    }
+
     private sealed class PartitionedFir
     {
         private const int Block = Binaural.Block, Size = Block * 2;
@@ -81,6 +87,14 @@ internal sealed class StereoConvolution(ImpulseResponse impulse)
             for (int i = 0; i < frames; i++)
                 audio[i * 2 + channel] = sum[i + Block].Real;
             position = (position + 1) % history.Length;
+        }
+
+        public void Reset()
+        {
+            foreach (var block in history)
+                Array.Clear(block);
+            Array.Clear(overlap);
+            position = 0;
         }
     }
 }

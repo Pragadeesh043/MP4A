@@ -14,6 +14,7 @@ internal sealed class TruePeakProcessor(int rate, int channels = 2)
     private double[][]? limiterHistory;
     private int position;
     private double gain = 1;
+    private bool hasLimitedAudio;
     public double GainReductionDb => -20 * Math.Log10(Math.Max(gain, 1e-9));
 
     private static double[][] BuildKernel() => Enumerable.Range(1, 3).Select(phase =>
@@ -113,24 +114,40 @@ internal sealed class TruePeakProcessor(int rate, int channels = 2)
         gain = Math.Clamp(target, 0, 1 - (1 - gain) * release);
         for (int i = 0; i < frames * channels; i++)
             samples[i] *= gain;
+        RememberOutput(samples, frames);
+        hasLimitedAudio = true;
+    }
+
+    public void Bypass(double[] samples, int frames)
+    {
+        if (hasLimitedAudio)
+        {
+            foreach (var history in limiterHistory!)
+                Array.Clear(history);
+            hasLimitedAudio = false;
+        }
+        double step = 1d / Math.Max(1, rate / 100);
+        for (int frame = 0; frame < frames && gain < 1; frame++)
+        {
+            for (int channel = 0; channel < channels; channel++)
+                samples[frame * channels + channel] *= gain;
+            gain = Math.Min(1, gain + step);
+        }
+    }
+
+    private void RememberOutput(double[] samples, int frames)
+    {
+        const int overlap = Taps - 1;
         int retained = Math.Min(frames, overlap);
         for (int channel = 0; channel < channels; channel++)
         {
-            var previous = limiterHistory[channel];
+            var previous = limiterHistory![channel];
             Array.Copy(previous, retained, previous, 0, overlap - retained);
             for (int i = 0; i < retained; i++)
                 previous[overlap - retained + i] = samples[(frames - retained + i) * channels + channel];
         }
     }
 
-    public void ResetLimiter()
-    {
-        if (limiterHistory is null)
-            return;
-        foreach (var channel in limiterHistory)
-            Array.Clear(channel);
-        gain = 1;
-    }
 }
 
 internal sealed class LiveAnalysis(int rate, string[] speakers)

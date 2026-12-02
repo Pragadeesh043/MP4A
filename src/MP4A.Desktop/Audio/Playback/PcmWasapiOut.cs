@@ -9,6 +9,13 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
 {
     private const int PollMilliseconds = 5;
     private const long BufferDuration = 1_000_000; // 100 ms in WASAPI reference time.
+    [DllImport("avrt.dll", ExactSpelling = true, CharSet = CharSet.Unicode)]
+    private static extern IntPtr AvSetMmThreadCharacteristicsW(string taskName, ref uint taskIndex);
+
+    [DllImport("avrt.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AvRevertMmThreadCharacteristics(IntPtr handle);
+
     private readonly object gate = new();
     private readonly AutoResetEvent wake = new(false);
     private readonly TaskCompletionSource initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -17,8 +24,10 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
     private TaskCompletionSource? play, pause;
     private volatile PlaybackState state;
     private bool closing, finished;
+    private int emptyDeviceBuffers;
 
     public event EventHandler<StoppedEventArgs>? PlaybackStopped;
+    internal int EmptyDeviceBuffers => Volatile.Read(ref emptyDeviceBuffers);
     public PlaybackState PlaybackState => state;
     public WaveFormat OutputWaveFormat => source!.WaveFormat;
     public float Volume
@@ -30,9 +39,21 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
     public void Init(IWaveProvider waveProvider)
     {
         source = (Playback)waveProvider;
-        worker = new Thread(Render) { IsBackground = true, Name = "MP4A PCM output", Priority = ThreadPriority.Highest };
+        worker = new Thread(RenderWithAudioScheduling) { IsBackground = true, Name = "MP4A PCM output", Priority = ThreadPriority.Highest };
         worker.Start();
         initialized.Task.GetAwaiter().GetResult();
+    }
+
+    private void RenderWithAudioScheduling()
+    {
+        uint taskIndex = 0;
+        IntPtr registration = exclusive ? IntPtr.Zero : AvSetMmThreadCharacteristicsW("Audio", ref taskIndex);
+        try { Render(); }
+        finally
+        {
+            if (registration != IntPtr.Zero)
+                AvRevertMmThreadCharacteristics(registration);
+        }
     }
 
     public Task PlayAsync()
@@ -176,6 +197,8 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
                             }
                             else if (available > 0)
                             {
+                                if (padding == 0 && pause is null)
+                                    Interlocked.Increment(ref emptyDeviceBuffers);
                                 // A canceled pause can still have silence queued ahead of the next packet.
                                 silentTail = 0;
                                 bool fadingOut = pause is not null;

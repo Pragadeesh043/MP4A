@@ -170,6 +170,24 @@ internal sealed class Playback : IWaveProvider, IDisposable
         }
     }
     public int Underruns => Volatile.Read(ref underruns);
+    internal int EmptyDeviceBuffers => output is PcmWasapiOut pcm ? pcm.EmptyDeviceBuffers : 0;
+
+#if MP4A_DEV
+    private int reportedBufferEvents;
+
+    internal void LogBufferEvents()
+    {
+        int sourceCount = Underruns;
+        int deviceCount = EmptyDeviceBuffers;
+        int events = (sourceCount > 0 ? 1 : 0) | (deviceCount > 0 ? 2 : 0);
+        if ((events & ~reportedBufferEvents) == 0)
+            return;
+        reportedBufferEvents |= events;
+        var settings = ReadProcessing(out _, out _).Controls.Dsp;
+        Diagnostics.Write("Playback buffer event",
+            FormattableString.Invariant($"Route: {route}; position: {Position:F3} s; DSP enabled: {IsProcessed && settings.Enabled}; convolution loaded: {ImpulsePath is not null}; source underruns: {sourceCount}; empty WASAPI buffers: {deviceCount}."));
+    }
+#endif
     public bool NeedsScanBackpressure => State == PlaybackState.Playing && Volatile.Read(ref completed) == 0 &&
         audioBuffer is { BelowScanReserve: true };
     private bool IsRaw => route == Route.Exclusive || dop;
@@ -348,9 +366,14 @@ internal sealed class Playback : IWaveProvider, IDisposable
     {
         int blockBytes = Block * WaveFormat.BlockAlign;
         double bufferSeconds = IsCavernLive ? 1.5 : .5;
-        int blocks = Math.Clamp((int)Math.Ceiling(rate * bufferSeconds / Block), 16, (16 * 1024 * 1024) / blockBytes);
+        int maximumBlocks = (16 * 1024 * 1024) / blockBytes;
+        int startupBlocks = Math.Clamp((int)Math.Ceiling(rate * bufferSeconds / Block), 16, maximumBlocks);
+        // Keep the startup target while allowing shared PCM to build a larger reserve during playback.
+        int blocks = output is PcmWasapiOut && !exclusive && !IsCavernLive
+            ? Math.Max(startupBlocks, Math.Min(maximumBlocks, (int)Math.Ceiling(rate / (double)Block)))
+            : startupBlocks;
         var queue = audioBuffer = new AudioBuffer(blocks, blockBytes);
-        producer = new Thread(() => Produce(queue, blocks))
+        producer = new Thread(() => Produce(queue, startupBlocks))
         {
             IsBackground = true, Name = "Soundroom audio worker", Priority = ThreadPriority.AboveNormal
         };

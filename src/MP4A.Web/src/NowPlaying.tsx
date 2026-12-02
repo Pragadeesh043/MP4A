@@ -1,4 +1,4 @@
-import { Activity, ChevronDown, ChevronUp, Headphones, ListMusic, Maximize2, Pause, Play, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react'
+import { Activity, ChevronDown, ChevronUp, Headphones, ListMusic, ListPlus, Maximize2, Pause, Play, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
@@ -12,20 +12,37 @@ import { Player, timeLabel, usePlayer, useResource } from './player'
 export const spring = { type: 'spring', stiffness: 350, damping: 32, mass: 0.85 } as const
 export type Notify = (operation: Promise<unknown>) => void
 
-export function IconButton({ label, children, action, active, disabled = false }: {
+export function IconButton({ label, children, action, active, disabled = false, className, tooltip }: {
   label: string
   children: ReactNode
   action: () => void
   active?: boolean
   disabled?: boolean
+  className?: string
+  tooltip?: string
 }) {
-  return <motion.button type="button" className="icon-button" onClick={action} disabled={disabled}
-    title={label} aria-label={label} aria-pressed={active} whileTap={{ scale: 0.89 }} transition={spring}>
+  return <motion.button type="button" className={className ? 'icon-button ' + className : 'icon-button'} onClick={action} disabled={disabled}
+    title={tooltip ?? label} aria-label={label} aria-pressed={active} whileTap={{ scale: 0.89 }} transition={spring}>
     {children}
   </motion.button>
 }
 
-export function Dock({ player, notify, expand, active, queueVisible, toggleQueue, openTool }: {
+function ShuffleButton({ player, notify }: { player: Player; notify: Notify }) {
+  const { desktop } = usePlayer(player)
+  return desktop && <IconButton className="shuffle-button transport-toggle" label="Shuffle" active={desktop.shuffled}
+    tooltip={desktop.shuffled ? 'Shuffle: On' : 'Shuffle: Off'}
+    action={() => notify(player.send('desktop', { action: 'shuffle' }))}><Shuffle size={17} /></IconButton>
+}
+
+function RepeatOneButton({ player, notify }: { player: Player; notify: Notify }) {
+  const { desktop } = usePlayer(player)
+  const active = !!desktop?.repeatOne
+  return desktop && <IconButton className="transport-toggle" label="Repeat one" active={active}
+    tooltip={active ? 'Repeat one: On' : 'Repeat one: Off'}
+    action={() => notify(player.send('desktop', { action: 'repeatOne' }))}><Repeat1 size={17} /></IconButton>
+}
+
+export function Dock({ player, notify, expand, active, queueVisible, toggleQueue, openTool, addToPlaylist }: {
   player: Player
   notify: Notify
   expand: () => void
@@ -33,15 +50,16 @@ export function Dock({ player, notify, expand, active, queueVisible, toggleQueue
   queueVisible?: boolean
   toggleQueue: () => void
   openTool: OpenAudioTool
+  addToPlaylist: (track: Track) => void
 }) {
   const state = usePlayer(player)
   const format = trackFormat(state.track)
   const hiRes = (state.track?.rate ?? 0) > 48000 || (state.track?.bits ?? 0) > 16
   return <section className="dock glass" aria-label="Playback controls">
     <div className="dock-transport">
-      {state.desktop && <IconButton label="Shuffle" active={state.desktop.shuffled}
-        action={() => notify(player.send('desktop', { action: 'shuffle' }))}><Shuffle size={17} /></IconButton>}
+      <ShuffleButton player={player} notify={notify} />
       <Transport player={player} notify={notify} />
+      <RepeatOneButton player={player} notify={notify} />
     </div>
     <button className="dock-track" onClick={() => expand()} disabled={!state.track} aria-label="Expand Now Playing">
       <motion.span className="dock-art" layoutId="player-cover" transition={spring}><Artwork src={state.track?.artwork} preview={state.track?.artworkPreview} loading="eager" /></motion.span>
@@ -51,6 +69,7 @@ export function Dock({ player, notify, expand, active, queueVisible, toggleQueue
     </button>
     <Scrubber key={state.track?.id} player={player} notify={notify} active={active} />
     <div className="dock-actions">
+      {state.desktop && state.track && <IconButton label="Add to playlist" action={() => addToPlaylist(state.track!)}><ListPlus size={19} /></IconButton>}
       <Volume player={player} notify={notify} />
       {state.desktop && <div className="dock-tools" role="group" aria-label="Audio tools">
         <IconButton label="DSP" action={() => openTool('DSP')}><SlidersHorizontal size={17} /></IconButton>
@@ -197,7 +216,7 @@ function Volume({ player, notify }: { player: Player; notify: Notify }) {
   </div>
 }
 
-export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueueOpen, inspect, openTool }: {
+export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueueOpen, inspect, openTool, addToPlaylist }: {
   player: Player
   ambient: ReturnType<typeof useAmbient>
   notify: Notify
@@ -206,8 +225,9 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
   setQueueOpen: (open: boolean) => void
   inspect?: () => void
   openTool: OpenAudioTool
+  addToPlaylist: (track: Track) => void
 }) {
-  const { track } = usePlayer(player)
+  const { track, desktop } = usePlayer(player)
   const panel = useRef<HTMLElement>(null)
   const queueToggle = useRef<HTMLDivElement>(null)
   const queuePanel = useRef<HTMLElement>(null)
@@ -244,7 +264,7 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
       } else if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last?.focus() }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
     }}>
-    <Ambient layer={ambient} />
+    <Ambient layer={ambient} player />
     <header className="full-header">
       <div className="full-brand"><IconButton label="Collapse Now Playing" action={close}><ChevronDown size={23} /></IconButton><strong>MP4A</strong></div>
       <span>Now Playing</span>
@@ -258,7 +278,12 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
         <motion.div className="full-art" layoutId="player-cover" transition={spring}><Artwork src={track?.artwork} preview={track?.artworkPreview} loading="eager" /></motion.div>
         <div className="full-title"><h1>{track?.title ?? 'Nothing playing'}</h1><p>{track?.artist}</p></div>
         <Scrubber key={track?.id} player={player} notify={notify} />
-        <Transport player={player} notify={notify} />
+        <div className="full-transport-actions">
+          <ShuffleButton player={player} notify={notify} />
+          <Transport player={player} notify={notify} />
+          <RepeatOneButton player={player} notify={notify} />
+          {desktop && track && <IconButton label="Add to playlist" action={() => addToPlaylist(track)}><ListPlus size={19} /></IconButton>}
+        </div>
         <Volume player={player} notify={notify} />
         <SignalChain player={player} openTool={openTool} />
       </div>
@@ -397,23 +422,47 @@ function Queue({ player, notify, close, panel }: {
     <header><h2>Queue</h2><IconButton label="Close queue" action={close}><X size={20} /></IconButton></header>
     <div className="queue-scroll">
       {track && <><h3>Now playing</h3><div className="queue-current"><Artwork src={track.artwork} preview={track.artworkPreview} /><span><strong>{track.title}</strong><small>{track.artist}</small></span></div></>}
-      <h3>{desktop ? 'Manually queued' : 'Up next'}</h3>
+      <h3>Up Next</h3>
       <QueueTracks player={player} notify={notify} panel={panel} />
     </div>
   </motion.aside>
 }
 
 function QueueTracks({ player, notify, panel }: { player: Player; notify: Notify; panel: React.RefObject<HTMLElement | null> }) {
-  const { queue, queueIndex, desktop } = usePlayer(player)
+  const { queue, queueIndex, desktop, track } = usePlayer(player)
   const upcoming = queue.slice(queueIndex + 1)
+  const trackId = track?.id
+  const showingShuffle = !!(desktop?.shuffled && trackId && !upcoming.length)
+  const previewKey = showingShuffle ? JSON.stringify([trackId, desktop?.queueRevision, desktop?.catalogRevision]) : ''
+  const load = useCallback(async () => ({
+    key: previewKey,
+    tracks: previewKey ? await player.bridge.request('shufflePreview', {}) : []
+  }), [player, previewKey])
+  const { data, error } = useResource(load)
+  const repeating = desktop?.repeatOne && track &&
+    <p className="queue-kind">Repeating this song. Skip to advance.</p>
   function updateQueue(method: 'jump' | 'remove', index: number, id: string) {
     // The focused row can disappear when the engine publishes its next snapshot.
     panel.current?.focus()
     notify(player.send(method, { index, id }))
   }
-  if (!upcoming.length) return <p className="lyrics-empty">{desktop
+  if (showingShuffle) {
+    const preview = data?.key === previewKey ? data.tracks : undefined
+    return <>
+      {repeating}
+      <p className="queue-kind">Upcoming shuffled tracks</p>
+      {preview?.length ? <ol aria-label="Upcoming shuffled tracks">{preview.map(item =>
+        <li className="queue-row queue-preview-row" key={item.id}>
+          <div className="queue-current"><Artwork src={item.artwork} preview={item.artworkPreview} />
+            <span><strong>{item.title}</strong><small>{item.artist}</small></span></div>
+          <time>{timeLabel(item.duration)}</time>
+        </li>)}</ol> : <p className="lyrics-empty">{error ? 'Shuffle preview is unavailable.' :
+        preview ? 'End of the shuffle order.' : 'Loading upcoming tracks…'}</p>}
+    </>
+  }
+  if (!upcoming.length) return repeating || <p className="lyrics-empty">{desktop
     ? 'Add tracks to play ahead of your library order.' : 'The queue is empty.'}</p>
-  return upcoming.map((track, offset) => {
+  return <>{repeating}{desktop && <p className="queue-kind">Manually queued</p>}{upcoming.map((track, offset) => {
     const index = queueIndex + offset + 1
     return <div className="queue-row" key={track.id + ':' + index}>
       <button className="track-link" aria-label={'Play ' + track.title + ' from queue'} onClick={() => updateQueue('jump', index, track.id)}>
@@ -423,5 +472,5 @@ function QueueTracks({ player, notify, panel }: { player: Player; notify: Notify
       <time>{timeLabel(track.duration)}</time>
       <IconButton label={'Remove ' + track.title + ' from queue'} action={() => updateQueue('remove', index, track.id)}><X size={15} /></IconButton>
     </div>
-  })
+  })}</>
 }

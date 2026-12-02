@@ -11,10 +11,10 @@
 ### Local Library & Navigation
 
 - **Import and browse.** Add folders or individual files, or reindex the library from **Settings**. Browse albums and editions, filter by folder, or sort tracks by artist or album artist. Discover shows recently played tracks and rotates through the library in Cover Flow every four seconds.
-- **Discover Cover Flow.** Open an album by clicking its cover. Browse with the arrow keys when a cover has focus. The dark backdrop follows the centered album’s colors, and reduced motion turns off automatic rotation and background drift.
-- **Playlists.** Create named playlists, add tracks from your library, and remove entries with the minus button. Your playlists appear on Discover and in the sidebar. The Playlists view imports and exports UTF-8 `.m3u` and `.m3u8` files containing local audio paths.
+- **Discover Cover Flow.** Discover reshuffles albums on entry. Click a cover to open its album, or use the arrow keys when a cover has focus. The featured album gives the carousel its own glow, and reduced motion turns off automatic rotation and drift.
+- **Playlists.** Create named playlists, add the current track from either player view, and remove entries or delete a playlist. Your playlists appear on Discover and in the sidebar. The Playlists view imports and exports UTF-8 `.m3u` and `.m3u8` files containing local audio paths.
 - **Search and playlists.** Press `Ctrl+K` to search the current view as you type. Music searches match titles, artists, albums, and metadata tags. Open **Top rated** (four stars or more) or **Frequently played** (three plays or more), or save filters for codec, sample rate, bit depth, dynamic range, genre, year, rating, and play count as smart playlists.
-- **Up Next.** Add, play, or remove queued tracks ahead of the current album, playlist, or library order. Shuffle playback or use Windows media keys for play, pause, next, previous, and stop.
+- **Up Next.** Add, play, or remove manually queued tracks. With Shuffle on and an empty manual queue, the panel previews up to five upcoming tracks. **Repeat One** loops the current song and still lets you skip manually.
 - **Keyboard shortcuts.** Press Space to play or pause, Left or Right to seek five seconds, and hold Shift to seek 30 seconds. Up and Down adjust volume where the output supports it. Press `M` to mute or restore volume, `S` to toggle shuffle, and Escape to close the active panel. Open **Settings → Keyboard shortcuts** for the full list.
 - **Formats.** Play E-AC-3 (Dolby Digital Plus) in M4A with the bundled decoder, along with FLAC, ALAC, WAV, AIFF/AIFC, WavPack, APE, TAK, AAC, MP3, Opus, Ogg Vorbis, Musepack, DSF, and DSDIFF. Open CUE sheets as individual tracks and import SACD ISOs with the optional helper below.
 
@@ -39,7 +39,7 @@
 
 ### Now Playing, Lyrics & Metadata
 
-- **Now Playing.** Expand the player for an ambient backdrop drawn from album art. Follow time-synced lyrics from embedded tags or a matching `.lrc` file, and select a line to seek.
+- **Now Playing.** Expand the player for a dithered backdrop drawn from album art. While music plays, the main interface takes on a tint from the playing track’s artwork. Follow time-synced lyrics from embedded tags or a matching `.lrc` file, and select a line to seek.
 - **Settings.** Open Settings from the sidebar to find the installed build version, GitHub links, and shortcuts to output settings, DSP, and the keyboard reference.
 - **Track Info.** See format, sample rate, bit depth, channels, bitrate, and duration. Open file details for the path, container, size, tags, and rating. View full-size artwork and local PDF booklets.
 - **File analysis.** Scan tracks or editions for loudness and ReplayGain. Track scans also report true peak, estimated dynamic range, spectral cutoff checks, and file integrity via FLAC PCM MD5 verification or a SHA-256 hash.

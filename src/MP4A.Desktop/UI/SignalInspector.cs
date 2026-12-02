@@ -91,7 +91,7 @@ public sealed partial class MainWindow
             catch (Exception error) { Diagnostics.Write("Reading hardware controls", error); }
         }
         return ReferenceEquals(session, playback) && current.Key == track?.Key
-            ? new { report, notice, asio, rate, hardware, session.Underruns } : null;
+            ? new { report, notice, asio, rate, hardware, session.Underruns, session.EmptyDeviceBuffers } : null;
     }
 
     private void SetHardwareMute(bool muted)

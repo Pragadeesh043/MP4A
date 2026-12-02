@@ -128,6 +128,8 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
     private double smoothedVolume = -1;
     private readonly int fadeFrames = Math.Max(1, rate / 100);
     private readonly StereoConvolution? fir = impulse is null ? null : new(impulse);
+    private readonly double[]? dryImpulseBlock = impulse is null ? null : new double[Binaural.Block * 2];
+    private double impulseMix = -1;
     private readonly TruePeakProcessor limiter = new(rate);
     public double? LimiterReductionDb => limiting ? limiter.GainReductionDb : null;
 
@@ -160,10 +162,7 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             samples[i] = l * smoothedVolume;
             samples[i + 1] = r * smoothedVolume;
         }
-        if (settings.Enabled)
-        {
-            fir?.Apply(samples, frames);
-        }
+        ApplyImpulse(samples, frames, settings.Enabled);
         bool limit = protectCavernPeaks || fadingFromProtectedPreset ||
             (settings.Enabled && (settings.Limiter || settings.PresetPeakProtection));
         if (limit)
@@ -174,9 +173,36 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
                 headroom = Math.Max(1, headroom);
             limiter.Limit(samples, frames, headroom);
         }
-        else if (limiting)
-            limiter.ResetLimiter();
+        else
+            limiter.Bypass(samples, frames);
         limiting = limit;
+    }
+
+    private void ApplyImpulse(double[] samples, int frames, bool enabled)
+    {
+        if (fir is null || dryImpulseBlock is null)
+            return;
+        double target = enabled ? 1 : 0;
+        if (impulseMix < 0)
+            impulseMix = target;
+        if (impulseMix == target)
+        {
+            if (enabled)
+                fir.Apply(samples, frames);
+            return;
+        }
+
+        Array.Copy(samples, dryImpulseBlock, frames * 2);
+        fir.Apply(samples, frames);
+        double step = (enabled ? 1d : -1d) / fadeFrames;
+        for (int i = 0; i < frames * 2; i += 2)
+        {
+            samples[i] = dryImpulseBlock[i] + (samples[i] - dryImpulseBlock[i]) * impulseMix;
+            samples[i + 1] = dryImpulseBlock[i + 1] + (samples[i + 1] - dryImpulseBlock[i + 1]) * impulseMix;
+            impulseMix = Math.Clamp(impulseMix + step, 0, 1);
+        }
+        if (impulseMix == 0)
+            fir.Reset();
     }
 
     private sealed class StereoFilters(int rate, DspSettings settings)

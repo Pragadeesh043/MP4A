@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { createBridge } from './bridge'
 import { Player } from './player'
+import '@fontsource-variable/inter/wght.css'
 import './style.css'
 
 const root = createRoot(document.getElementById('root')!)

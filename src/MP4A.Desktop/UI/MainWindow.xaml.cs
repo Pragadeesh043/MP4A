@@ -82,6 +82,7 @@ public sealed partial class MainWindow : Window
         Media.FFmpegFolder = library.Get<string>("ffmpeg-folder");
         mediaToolsAvailable = Media.HasFFmpeg;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MP4A.ico"));
+        InitializeCaption();
         ApplyGlassroomTheme(dark: true);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = WindowPresentation.DpiScale(WindowNative.GetWindowHandle(this));
@@ -110,6 +111,9 @@ public sealed partial class MainWindow : Window
             if (playback is not { } session)
                 return;
             SyncTrack(session);
+#if MP4A_DEV
+            session.LogBufferEvents();
+#endif
             if (session.Underruns > 0 && status.Length == 0)
                 status = "Audio buffer ran low during playback.";
             PublishLiveSignal(session);
@@ -399,7 +403,7 @@ public sealed partial class MainWindow : Window
             int revision = Volatile.Read(ref queueRevision);
             var options = new PlaybackOptions(outputProfile.Memory, outputProfile.TargetRate, outputProfile.OutputBits,
                 outputProfile.Sharper, ImpulsePath: settings.ImpulsePath, MinimumPhase: outputProfile.MinimumPhase,
-                AsioDriver: outputProfile.AsioDriver, Preparation: preparation.Token, NextTrack: current => queue(current, false),
+                AsioDriver: outputProfile.AsioDriver, Preparation: preparation.Token, NextTrack: repeatOne ? null : current => queue(current, false),
                 MemoryLimitMiB: outputProfile.MemoryLimitMiB, CanAdvance: () => Volatile.Read(ref queueRevision) == revision,
                 PauseFadeMilliseconds: outputProfile.PauseFadeMilliseconds, CavernAtmos: outputProfile.CavernAtmos);
             status = options.Memory ? "Decoding track to RAM…" : "Opening audio stream…";
@@ -429,7 +433,7 @@ public sealed partial class MainWindow : Window
                     else
                         ShowError("Playback stopped", error);
                 }
-                else _ = MoveAsync(1);
+                else _ = repeatOne ? StartAsync(0) : MoveAsync(1);
             });
             session.SetAnalysisEnabled(presentationVisible && liveSignal);
             session.Open(device, WindowNative.GetWindowHandle(this));

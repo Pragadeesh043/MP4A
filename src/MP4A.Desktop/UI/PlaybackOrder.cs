@@ -2,7 +2,7 @@ namespace Soundroom;
 
 public sealed partial class MainWindow
 {
-    private sealed record PlaybackPreferences(LibraryOrder Order, bool Shuffle);
+    private sealed record PlaybackPreferences(LibraryOrder Order, bool Shuffle, bool RepeatOne = false);
     private LibraryOrder libraryOrder;
     private LibraryQuery? currentQueueQuery;
     private int queueRevision;
@@ -11,12 +11,23 @@ public sealed partial class MainWindow
     private readonly HashSet<string> heardInShuffle = new(StringComparer.OrdinalIgnoreCase);
 
     private bool shuffleEnabled;
+    private bool repeatOne;
 
     private void LoadLibraryOrder()
     {
         var saved = library.Get<PlaybackPreferences>("playback-order");
         libraryOrder = saved is not null && Enum.IsDefined(saved.Order.Field) ? saved.Order : default;
         shuffleEnabled = saved?.Shuffle == true;
+        repeatOne = saved?.RepeatOne == true;
+    }
+
+    private void ToggleRepeatOne()
+    {
+        if (playback is { } session)
+            SyncTrack(session);
+        repeatOne = !repeatOne;
+        Interlocked.Increment(ref queueRevision);
+        SavePlaybackOrder();
     }
 
     private void ToggleShuffle()
@@ -30,7 +41,7 @@ public sealed partial class MainWindow
 
     private void SavePlaybackOrder()
     {
-        try { library.Put("playback-order", new PlaybackPreferences(libraryOrder, shuffleEnabled)); }
+        try { library.Put("playback-order", new PlaybackPreferences(libraryOrder, shuffleEnabled, repeatOne)); }
         catch (Exception error) { ShowError("Saving playback order", error); }
     }
 
@@ -59,6 +70,25 @@ public sealed partial class MainWindow
     {
         if (shuffleEnabled && heardInShuffle.Add(key))
             shuffleHistory.Add(key);
+    }
+
+    private async Task<WebTrack[]> ReadShufflePreview()
+    {
+        if (!shuffleEnabled || webQueued.Length != 0 || track is not { } anchor)
+            return [];
+        var resolve = CaptureLibraryOrder(anchor);
+        return await Task.Run(() =>
+        {
+            var tracks = new List<Track>(5);
+            var cursor = anchor;
+            while (tracks.Count < 5 && resolve(cursor, false) is { } next)
+            {
+                tracks.Add(next);
+                cursor = next;
+            }
+            var covers = thumbnails.ReadCovers(tracks.Select(item => item.Key));
+            return tracks.Select(item => ToWebTrack(item, covers.GetValueOrDefault(item.Key))).ToArray();
+        }, libraryLifetime.Token);
     }
 
     private Func<Track, bool, Track?> CaptureQueue(Track anchor)

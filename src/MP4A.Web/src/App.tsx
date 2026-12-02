@@ -3,7 +3,7 @@ import { AnimatePresence, LayoutGroup, motion, MotionConfig } from 'motion/react
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { Ambient, useAmbient } from './Ambient'
-import type { DesktopAction, Playlist } from './bridge'
+import type { DesktopAction, Playlist, Track } from './bridge'
 import { CatalogView } from './Library'
 import type { BrowsePosition, Detail, Route } from './Library'
 import { LibraryTools } from './LibraryTools'
@@ -13,11 +13,12 @@ import { FileTools } from './FileTools'
 import { OutputSettings } from './OutputSettings'
 import { SignalTools } from './SignalTools'
 import { Settings } from './Settings'
-import { AddPlaylistTracks, CreatePlaylist } from './PlaylistTools'
+import { AddPlayingTrack, AddPlaylistTracks, CreatePlaylist, DeletePlaylist } from './PlaylistTools'
 import { ToolDialog } from './ToolDialog'
 import { Dock, IconButton, NowPlaying, QueueRail, spring } from './NowPlaying'
 import { Player, usePlayer, useResource } from './player'
 import type { AudioTool } from './LiveTelemetry'
+import { installSmoothWheel } from './smoothWheel'
 
 const navigation = [
   { title: 'Discover', Icon: Compass },
@@ -29,9 +30,16 @@ type Tool = AudioTool | 'Library tools' | 'Track details' | 'Keyboard shortcuts'
 const queueRailMedia = '(min-width: 1160px)'
 
 export function App({ player }: { player: Player }) {
+  const shell = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (shell.current) return installSmoothWheel(shell.current)
+  }, [])
   const [route, setRoute] = useState<Route>('Discover')
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [playlistDialog, setPlaylistDialog] = useState<'create' | Playlist>()
+  const [playlistToDelete, setPlaylistToDelete] = useState<Playlist>()
+  const [trackToAdd, setTrackToAdd] = useState<Track>()
+  const [feedback, setFeedback] = useState<{ message: string }>()
   const [detail, setDetail] = useState<Detail | null>(null)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
@@ -63,6 +71,12 @@ export function App({ player }: { player: Player }) {
     setError('')
     void operation.catch((failure: Error) => setError(failure.message))
   }, [])
+
+  useEffect(() => {
+    if (!feedback) return
+    const timer = window.setTimeout(() => setFeedback(undefined), 3200)
+    return () => window.clearTimeout(timer)
+  }, [feedback])
 
   useEffect(() => {
     void player.ready.catch((failure: Error) => setError(failure.message))
@@ -114,7 +128,7 @@ export function App({ player }: { player: Player }) {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || tool || playlistDialog) return
+      if (event.defaultPrevented || event.isComposing || tool || playlistDialog || playlistToDelete || trackToAdd) return
       const host = player.snapshot().desktop
       if (host && event.key === 'F11') {
         event.preventDefault()
@@ -142,7 +156,7 @@ export function App({ player }: { player: Player }) {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [player, notify, tool, playlistDialog, expanded, wide, showRail, openSearch])
+  }, [player, notify, tool, playlistDialog, playlistToDelete, trackToAdd, expanded, wide, showRail, openSearch])
 
   function openPlaylist(item: Playlist) {
     navigate('Playlists')
@@ -171,8 +185,9 @@ export function App({ player }: { player: Player }) {
 
   return <MotionConfig reducedMotion="user">
     <LayoutGroup>
-      <div className="app-shell" style={{ '--album-primary': ambient.colors[0], '--album-secondary': ambient.colors[1] } as CSSProperties}>
-        <Ambient layer={ambient} />
+      <div ref={shell} className="app-shell" data-custom-caption={desktop?.customCaption || undefined}
+        style={{ '--album-primary': ambient.colors[0], '--album-secondary': ambient.colors[1] } as CSSProperties}>
+        <Ambient layer={ambient} tinted={playing} />
         <div className="workspace" inert={expanded} aria-hidden={expanded || undefined} data-queue-rail={wide && showRail}>
           <aside className="sidebar" aria-label="Music navigation">
             <div className="brand"><img className="brand-symbol" src="./brand.png" alt="" width="38" height="38" /><strong>MP4A</strong></div>
@@ -230,7 +245,8 @@ export function App({ player }: { player: Player }) {
                     })),
                     add: item => setPlaylistDialog(item),
                     remove: (playlistId, trackId) => notify(player.send('editPlaylist', { playlistId, trackId, action: 'remove' })),
-                    export: id => notify(player.send('exportPlaylist', { id }))
+                    export: id => notify(player.send('exportPlaylist', { id })),
+                    delete: setPlaylistToDelete
                   } : undefined}
                   browsePosition={route === 'Browse' && !detail ? browsePosition : undefined} browseScope={browseScope}
                   recent={player.recentTracks()} playingTrackId={playing ? track?.id : undefined}
@@ -245,11 +261,12 @@ export function App({ player }: { player: Player }) {
           </main>
           {wide && showRail && !expanded && <QueueRail player={player} notify={notify} openTool={setTool} />}
           <Dock player={player} notify={notify} expand={expand} active={!expanded}
-            openTool={setTool}
+            openTool={setTool} addToPlaylist={setTrackToAdd}
             queueVisible={wide ? showRail : undefined} toggleQueue={() => wide ? setShowRail(visible => !visible) : expand(true)} />
         </div>
         <AnimatePresence>
           {expanded && <NowPlaying player={player} ambient={ambient} notify={notify} close={close} queueOpen={queue} setQueueOpen={setQueue} openTool={setTool}
+            addToPlaylist={setTrackToAdd}
             inspect={desktop && track ? () => { setFileId(track.id); setTool('Track details') } : undefined} />}
         </AnimatePresence>
         {tool && <ToolDialog key={tool} title={tool} close={() => setTool(null)}>
@@ -270,6 +287,21 @@ export function App({ player }: { player: Player }) {
             openPlaylist(item)
           })} /> : <AddPlaylistTracks bridge={player.bridge} playlist={playlistDialog} />}
         </ToolDialog>}
+        {trackToAdd && <ToolDialog title="Add to playlist" compact close={() => setTrackToAdd(undefined)}>
+          <AddPlayingTrack bridge={player.bridge} track={trackToAdd} complete={message => {
+            setTrackToAdd(undefined)
+            setFeedback({ message })
+          }} />
+        </ToolDialog>}
+        {playlistToDelete && <ToolDialog title="Delete playlist" compact close={() => setPlaylistToDelete(undefined)}>
+          <DeletePlaylist playlist={playlistToDelete} cancel={() => setPlaylistToDelete(undefined)}
+            remove={() => player.bridge.request('deletePlaylist', { id: playlistToDelete.id }).then(() => {
+              setPlaylistToDelete(undefined)
+              navigate('Playlists')
+              setFeedback({ message: 'Deleted ' + playlistToDelete.title + '.' })
+            })} />
+        </ToolDialog>}
+        {feedback && <div className="toast glass" role="status">{feedback.message}</div>}
         {error && <div className="toast glass" role="alert">{error}<IconButton label="Dismiss error" action={() => setError('')}><X size={17} /></IconButton></div>}
       </div>
     </LayoutGroup>

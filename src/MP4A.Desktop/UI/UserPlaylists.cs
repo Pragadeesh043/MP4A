@@ -25,7 +25,33 @@ public sealed partial class MainWindow
         return new(item.Id, item.Title, "");
     }
 
-    private void EditPlaylist(JsonElement args)
+    private WebPlaylist CreatePlaylistFromWeb(JsonElement args)
+    {
+        string trackId = WebText(args, "trackId");
+        if (trackId.Length == 0)
+            return CreatePlaylist(WebText(args, "title"));
+        var item = library.FindTrack(trackId);
+        if (item is null || item.Missing)
+            throw new InvalidOperationException("This track is unavailable.");
+        return CreatePlaylist(WebText(args, "title"), [item.Key]);
+    }
+
+    private void DeletePlaylist(string id)
+    {
+        var items = ReadPlaylists();
+        if (!items.Any(item => item.Id == id))
+            throw new InvalidOperationException("This playlist is unavailable.");
+        library.Put(PlaylistsSetting, items.Where(item => item.Id != id).ToArray());
+        if (webPlaylistScope == id)
+        {
+            webPlaylistScope = null;
+            webQueueScope = null;
+            ResetPlaybackOrder();
+        }
+        RefreshLibrary();
+    }
+
+    private bool EditPlaylist(JsonElement args)
     {
         string id = WebText(args, "playlistId");
         string trackId = WebText(args, "trackId");
@@ -42,11 +68,14 @@ public sealed partial class MainWindow
             "remove" => item.Tracks.Where(key => !key.Equals(trackId, StringComparison.OrdinalIgnoreCase)).ToArray(),
             _ => throw new InvalidOperationException("Unknown playlist action.")
         };
+        if (tracks.SequenceEqual(item.Tracks, StringComparer.OrdinalIgnoreCase))
+            return false;
         items[index] = item with { Tracks = tracks };
         library.Put(PlaylistsSetting, items);
         if (webPlaylistScope == id)
             ResetPlaybackOrder();
         RefreshLibrary();
+        return true;
     }
 
     private async Task<object?> ImportPlaylistAsync()

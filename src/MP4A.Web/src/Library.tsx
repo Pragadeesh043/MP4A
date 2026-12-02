@@ -37,7 +37,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   playlists: Playlist[]
   openPlaylist: (item: Playlist) => void
   playlistTools?: { create: () => void; import: () => void; add: (item: Playlist) => void
-    remove: (playlistId: string, trackId: string) => void; export: (id: string) => void }
+    remove: (playlistId: string, trackId: string) => void; export: (id: string) => void; delete: (item: Playlist) => void }
 }) {
   const [scrollElement, setScrollElement] = useState<HTMLDivElement | null>(null)
   const [initialTop] = useState(() => browsePosition?.current?.scope === browseScope ? browsePosition.current.top : 0)
@@ -144,6 +144,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
               {detail.kind === 'playlist' && playlistTools && <>
                 <button className="load-more" onClick={() => playlistTools.add(detail.item)}>Add tracks</button>
                 <button className="load-more" onClick={() => playlistTools.export(detail.item.id)}>Export playlist</button>
+                <button className="load-more playlist-delete" onClick={() => playlistTools.delete(detail.item)}>Delete playlist</button>
               </>}
             </div>
           </div>

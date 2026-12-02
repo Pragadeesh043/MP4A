@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { IconButton } from './NowPlaying'
 
-export function ToolDialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
+export function ToolDialog({ title, close, children, compact }: { title: string; close: () => void; children: ReactNode; compact?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const startedOutside = useRef(false)
   useEffect(() => {
@@ -15,7 +15,7 @@ export function ToolDialog({ title, close, children }: { title: string; close: (
     const { left, right, top, bottom } = element.getBoundingClientRect()
     return x < left || x > right || y < top || y > bottom
   }
-  return <dialog ref={dialog} className="tool-dialog glass" aria-label={title}
+  return <dialog ref={dialog} className="tool-dialog glass" data-compact={compact || undefined} aria-label={title}
     onCancel={event => { event.preventDefault(); close() }}
     onPointerDown={event => {
       startedOutside.current = event.target === event.currentTarget &&

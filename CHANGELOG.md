@@ -1,5 +1,24 @@
 # Changelog
 
+## v1.0.6
+
+### Interface
+
+- Discover reshuffles the album order on entry, keeps the four-second slideshow, and gives the featured artwork a brighter glow with soft edges and continuous drift.
+- The app uses Inter and charcoal surfaces. While a song plays, its artwork tints the interface. Title initials take on an artwork accent, and Now Playing uses a dithered gradient to reduce visible banding.
+- Wheel scrolling uses eased motion, and the window has top-right traffic-light controls with a separate drag area and double-click maximize or restore.
+
+### Playback and playlists
+
+- Added **Repeat One** to the mini player and Now Playing. It loops the current track and preserves the manual queue for explicit skips.
+- Shuffle shows a clear active state. Up Next prioritizes manually queued tracks, then previews up to five tracks from the actual shuffle sequence when the manual queue is empty.
+- Add the current track to a new or existing playlist from either player view. Duplicate entries are prevented. Delete a playlist after confirmation while keeping its audio files.
+
+### Audio
+
+- Added more buffering headroom and multimedia scheduling for shared PCM playback.
+- Smoothed FIR convolution and limiter bypass transitions, and cleared stale convolution history on bypass.
+
 ## v1.0.5
 
 - Discover now uses Cover Flow with a four-second slideshow and a softly animated album-colored backdrop. Click a cover to open the album.

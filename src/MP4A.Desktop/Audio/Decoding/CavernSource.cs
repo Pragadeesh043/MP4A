@@ -27,6 +27,7 @@ internal static class CavernSource
 #if CAVERN
         if (Supports(track))
         {
+            Initialization result = Initialization.NoPackets;
             // An arbitrary seek packet can start between object metadata updates.
             foreach (double preroll in offset > .5 ? new[] { .5, 1.0, 2.5, 5.0, 8.0 } : [.5])
             {
@@ -35,9 +36,9 @@ internal static class CavernSource
                 try
                 {
                     using var stop = preparation.Register(source.Cancel);
-                    bool ready = source.Initialize();
+                    result = source.Initialize();
                     preparation.ThrowIfCancellationRequested();
-                    if (ready)
+                    if (result == Initialization.Ready)
                         return source;
                 }
                 catch
@@ -48,12 +49,21 @@ internal static class CavernSource
                 }
                 source.Dispose();
             }
+#if MP4A_DEV
+            string reason = result == Initialization.NoPackets
+                ? "FFprobe supplied no audio packets."
+                : "Cavern found no object metadata in its initial decoded frame.";
+            Diagnostics.Write("Cavern initialization fallback",
+                new InvalidDataException(FormattableString.Invariant($"{reason} Playback offset: {offset:F3} s.")));
+#endif
         }
 #endif
         return null;
     }
 
 #if CAVERN
+    private enum Initialization { Ready, NoPackets, NoObjects }
+
     private sealed class LiveSource : IDecodedSource
     {
         private const int Rate = 48000;
@@ -85,16 +95,16 @@ internal static class CavernSource
             errors = packets.StandardError.ReadToEndAsync();
         }
 
-        public bool Initialize()
+        public Initialization Initialize()
         {
             byte[]? first = ReadPacket(out double pts);
             if (first is null)
-                return false;
+                return Initialization.NoPackets;
             skip = Math.Max(0, target - (long)Math.Round(pts * Rate));
             var decoder = new EnhancedAC3Decoder(new BlockBuffer<byte>(() => ReadPacket(out _), null, first));
             var candidate = new EnhancedAC3Renderer(decoder);
             if (!candidate.HasObjects)
-                return false;
+                return Initialization.NoObjects;
             renderer = candidate;
             if (VirtualizerFilter.FilterSampleRate != Rate)
                 throw new InvalidOperationException("Cavern's headphone filters do not support this sample rate.");
@@ -105,7 +115,7 @@ internal static class CavernSource
                     AudioQuality = QualityModes.Perfect, Volume = HeadphoneGain };
                 listener.AttachSources(renderer.Objects);
             }
-            return true;
+            return Initialization.Ready;
         }
 
         private byte[]? ReadPacket(out double pts)
