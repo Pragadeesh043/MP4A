@@ -276,6 +276,23 @@ internal sealed partial class Library
 
     private SqliteConnection Open() => SoundroomSqlite.Open(connectionString);
 
+    public void ResetMusicLibrary()
+    {
+        using var db = Open();
+        using var transaction = db.BeginTransaction();
+        using var command = db.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            DELETE FROM track_sort;
+            DELETE FROM track_catalog;
+            DELETE FROM tracks;
+            DELETE FROM settings WHERE name IN ('music-sources', 'user-playlists', 'playlists')
+                OR name LIKE 'mount:%' OR name LIKE 'scan:%';
+            """;
+        command.ExecuteNonQuery();
+        transaction.Commit();
+    }
+
     public List<Track> Tracks()
     {
         using var db = Open();

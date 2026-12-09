@@ -2,6 +2,7 @@
 param(
     [Parameter(Mandatory)][string] $OutputDirectory,
     [string] $MakeAppx,
+    [string] $MakePri,
     [Parameter(Mandatory)][string] $FFmpegDirectory,
     [switch] $NoRestore
 )
@@ -34,7 +35,7 @@ try {
 }
 finally { Pop-Location }
 
-$buildArguments = @('build', $project, '-c', 'Release', '-o', $payload, '-r', 'win-x64',
+$buildArguments = @('build', $project, '-t:Rebuild', '-c', 'Release', '-o', ($payload + '\'), '-r', 'win-x64',
     '--self-contained', 'true', '-p:DebugType=embedded', '-p:RequireFFmpeg=true', "-p:FFmpegDirectory=$FFmpegDirectory")
 if ($NoRestore) { $buildArguments += '--no-restore' }
 Invoke-BuildTool $dotnet $buildArguments
@@ -49,6 +50,10 @@ if (!$MakeAppx) {
     }
 }
 if (!$MakeAppx) { throw 'Locate the Windows SDK x64 MakeAppx.exe and pass its path with -MakeAppx.' }
+if (!$MakePri) { $MakePri = Join-Path (Split-Path -Parent $MakeAppx) 'makepri.exe' }
+if (!(Test-Path -LiteralPath $MakePri -PathType Leaf)) {
+    throw 'Locate the Windows SDK x64 MakePri.exe and pass its path with -MakePri.'
+}
 
 foreach ($file in 'MP4A.exe', 'MP4A.pri', 'App.xbf', 'UI\MainWindow.xbf', 'coreclr.dll',
     'phonon.dll', 'WebView2Loader.dll', 'Glassroom\index.html', 'Tools\FFmpeg\ffmpeg.exe', 'Tools\FFmpeg\ffprobe.exe') {
@@ -91,6 +96,30 @@ finally { $source.Dispose() }
 
 $manifest = Join-Path $PSScriptRoot 'packaging\AppxManifest.xml'
 Copy-Item -LiteralPath $manifest -Destination $payload
+$identity = ([xml](Get-Content -LiteralPath $manifest -Raw)).Package.Identity.Name
+$priConfig = Join-Path $buildDirectory 'priconfig.xml'
+Invoke-BuildTool $MakePri @('createconfig', '/cf', $priConfig, '/dq', 'en-US', '/o')
+# Keep all resources in this package instead of generating separate resource packages.
+$config = [xml](Get-Content -LiteralPath $priConfig -Raw)
+$config.resources.RemoveChild($config.resources.packaging) | Out-Null
+$config.Save($priConfig)
+$resources = Join-Path $payload 'resources.pri'
+# MP4A.pri already merges the app and WinUI resources. Import it once to avoid
+# duplicate entries from scanning the individual framework PRI files as well.
+$priInput = Join-Path $buildDirectory 'pri-input'
+New-Item -ItemType Directory -Path $priInput -Force | Out-Null
+Copy-Item -LiteralPath (Join-Path $payload 'MP4A.pri') -Destination $priInput
+Invoke-BuildTool $MakePri @('new', '/pr', $priInput, '/cf', $priConfig,
+    '/mn', (Join-Path $payload 'AppxManifest.xml'), '/in', $identity, '/of', $resources, '/o')
+$priDump = Join-Path $buildDirectory 'resources.xml'
+Invoke-BuildTool $MakePri @('dump', '/if', $resources, '/of', $priDump, '/o')
+$resourceIndex = [xml](Get-Content -LiteralPath $priDump -Raw)
+foreach ($resource in 'Files/App.xbf', 'Files/UI/MainWindow.xbf') {
+    $uri = "ms-resource://$identity/$resource"
+    if (!$resourceIndex.SelectSingleNode("//NamedResource[@uri='$uri']")) {
+        throw "Store resource index is missing $uri."
+    }
+}
 $version = ([xml](Get-Content -LiteralPath $manifest -Raw)).Package.Identity.Version
 $packageName = "MP4A_${version}_x64.msix"
 $stagedPackage = Join-Path $buildDirectory $packageName

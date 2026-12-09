@@ -453,8 +453,13 @@ function QueueTracks({ player, notify, panel }: { player: Player; notify: Notify
       <p className="queue-kind">Upcoming shuffled tracks</p>
       {preview?.length ? <ol aria-label="Upcoming shuffled tracks">{preview.map(item =>
         <li className="queue-row queue-preview-row" key={item.id}>
-          <div className="queue-current"><Artwork src={item.artwork} preview={item.artworkPreview} />
-            <span><strong>{item.title}</strong><small>{item.artist}</small></span></div>
+          <button className="track-link" aria-label={'Play ' + item.title + ' from shuffle'} onClick={() => {
+            if (!trackId || !desktop) return
+            panel.current?.focus()
+            notify(player.send('jumpShuffle', { id: item.id, anchorId: trackId,
+              revision: desktop.queueRevision, catalogRevision: desktop.catalogRevision }))
+          }}><Artwork src={item.artwork} preview={item.artworkPreview} />
+            <span><strong>{item.title}</strong><small>{item.artist}</small></span></button>
           <time>{timeLabel(item.duration)}</time>
         </li>)}</ol> : <p className="lyrics-empty">{error ? 'Shuffle preview is unavailable.' :
         preview ? 'End of the shuffle order.' : 'Loading upcoming tracks…'}</p>}

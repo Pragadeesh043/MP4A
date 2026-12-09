@@ -27,6 +27,8 @@ public sealed partial class MainWindow : Window
 
     internal void OpenActivatedFiles(IEnumerable<string> arguments)
     {
+        if (resettingLibrary)
+            return;
         var paths = arguments.Where(path => File.Exists(path) &&
             Media.Extensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase))
             .Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
@@ -94,6 +96,7 @@ public sealed partial class MainWindow : Window
         Closed += (_, _) =>
         {
             ready = false;
+            CloseTaskbarWidget();
             CloseMediaControls();
             deviceTimer.Stop();
             glassroomTimer.Stop();
@@ -288,7 +291,7 @@ public sealed partial class MainWindow : Window
 
     private async void AddFiles(object sender, RoutedEventArgs args)
     {
-        if (importing || reindexing || choosingMusic)
+        if (resettingLibrary || importing || reindexing || choosingMusic)
             return;
         choosingMusic = true;
         try
@@ -313,7 +316,7 @@ public sealed partial class MainWindow : Window
             status = "The library index is still opening.";
             return;
         }
-        if (importing || reindexing || choosingMusic)
+        if (resettingLibrary || importing || reindexing || choosingMusic)
             return;
         choosingMusic = true;
         try
@@ -377,6 +380,8 @@ public sealed partial class MainWindow : Window
 
     private async Task StartAsync(double seconds, bool play = true, bool countPlay = true)
     {
+        if (resettingLibrary)
+            return;
         int request = ++generation;
         preparingPlayback?.Cancel();
         Stop();

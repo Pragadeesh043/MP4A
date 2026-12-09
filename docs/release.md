@@ -26,6 +26,10 @@ Enable **Use Cavern for Dolby Digital Plus Atmos** under **Binaural headphones**
 
 Build the x64 Store package with `./build-store.ps1 -OutputDirectory .verify/store -FFmpegDirectory <path-to-Tools/FFmpeg>`. Use a checksum-verified E-AC-3-capable release input. The script uses MakeAppx from the restored Windows SDK BuildTools package or accepts a path through `-MakeAppx`. It outputs an MSIX and SHA-256 checksum.
 
+The Store script also requires MakePri from the same SDK directory, or an explicit `-MakePri` path. It rebuilds with a trailing directory separator to keep the WinUI XAML output inside the payload, generates the package-level `resources.pri` from the merged app resource index using the package identity, and verifies `Files/App.xbf` and `Files/UI/MainWindow.xbf` before packaging. Test the installed MSIX at startup, since launching the unpackaged EXE does not exercise package resource discovery.
+
+The executable's `app.manifest` declares per-monitor DPI awareness for Windows and certification tools. Keep that declaration when changing the startup code, even though the app also initializes DPI awareness at runtime.
+
 - Confirm the package identity and version in `packaging/AppxManifest.xml` against Partner Center. Test a locally signed copy on a clean Windows profile with WebView2, and run the Windows App Certification Kit. Upload the original Store package through Partner Center. [MSIX readiness checklist](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist)
 - Prepare the listing, privacy policy URL, and full-trust capability explanation. Declare WebView2 and verify the bundled FFmpeg distribution requirements from the release checklist above.
 - Upload the generated `MP4A-Store-Tile-300.png` as the 1:1 app tile in Partner Center to match the packaged and in-app logo.

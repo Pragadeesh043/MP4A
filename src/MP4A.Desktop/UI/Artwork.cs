@@ -10,6 +10,8 @@ namespace Soundroom;
 public sealed partial class MainWindow
 {
     private readonly ArtworkCache thumbnails;
+    private readonly object coverJobGate = new();
+    private int artworkRevision;
     private readonly ConcurrentDictionary<string, Lazy<Task<(StoredCover? Cover, byte[] Bytes)>>> coverJobs =
         new(StringComparer.OrdinalIgnoreCase);
     private sealed record BookletAsset(string Name, string Path, int EmbeddedIndex = -1)
@@ -36,7 +38,7 @@ public sealed partial class MainWindow
             : ([], selected.Path, true);
     }
 
-    private async Task<(StoredCover? Cover, byte[] Bytes)> PrepareCoverAsync(Track item, bool refresh = false)
+    private async Task<(StoredCover? Cover, byte[] Bytes)> PrepareCoverAsync(Track item, bool refresh = false, int? revision = null)
     {
         var requested = new Lazy<Task<(StoredCover? Cover, byte[] Bytes)>>(() => Task.Run<(StoredCover? Cover, byte[] Bytes)>(async () =>
         {
@@ -57,19 +59,25 @@ public sealed partial class MainWindow
             }
             finally { coverJobs.TryRemove(item.Key, out _); }
         }, CancellationToken.None));
-        var job = coverJobs.GetOrAdd(item.Key, requested);
+        Lazy<Task<(StoredCover? Cover, byte[] Bytes)>> job;
+        lock (coverJobGate)
+        {
+            if (resettingLibrary || (revision.HasValue && revision.Value != artworkRevision))
+                return (null, []);
+            job = coverJobs.GetOrAdd(item.Key, requested);
+        }
         var result = await job.Value.ConfigureAwait(false);
         return refresh && !ReferenceEquals(job, requested)
-            ? await PrepareCoverAsync(item, refresh: true).ConfigureAwait(false) : result;
+            ? await PrepareCoverAsync(item, refresh: true, revision).ConfigureAwait(false) : result;
     }
 
-    private async Task WarmCoverAsync(Track item, bool refresh = false)
+    private async Task WarmCoverAsync(Track item, bool refresh = false, int? revision = null)
     {
         try
         {
             await SourceScanner.WaitForPlaybackAsync(() => Volatile.Read(ref playback)?.NeedsScanBackpressure == true,
                 libraryLifetime.Token);
-            await PrepareCoverAsync(item, refresh);
+            await PrepareCoverAsync(item, refresh, revision);
         }
         catch (OperationCanceledException) when (libraryLifetime.IsCancellationRequested) { }
         catch (Exception error) { Diagnostics.Write("Indexing cover artwork", error); }
@@ -78,6 +86,7 @@ public sealed partial class MainWindow
     private async Task WarmLibraryArtworkAsync(bool refresh = false)
     {
         var cancellation = libraryLifetime.Token;
+        int revision = Volatile.Read(ref artworkRevision);
         var mounts = new Dictionary<string, string>(mountedSources, StringComparer.OrdinalIgnoreCase);
         const int batchSize = 100;
         await Task.Run(async () =>
@@ -89,14 +98,14 @@ public sealed partial class MainWindow
                 var stored = refresh ? null : thumbnails.ReadCovers(page.Tracks.Select(item => item.Key));
                 foreach (var item in page.Tracks)
                 {
-                    if (cancellation.IsCancellationRequested)
+                    if (cancellation.IsCancellationRequested || revision != Volatile.Read(ref artworkRevision))
                         return;
                     if (stored?.ContainsKey(item.Key) == true)
                         continue;
                     if (item.SourceId is null)
-                        await WarmCoverAsync(item, refresh);
+                        await WarmCoverAsync(item, refresh, revision);
                     else if (item.RelativePath is { } path && mounts.TryGetValue(item.SourceId, out var root))
-                        await WarmCoverAsync(item with { Path = Path.Combine(root, path) }, refresh);
+                        await WarmCoverAsync(item with { Path = Path.Combine(root, path) }, refresh, revision);
                 }
                 if (offset + batchSize >= page.Total)
                     break;

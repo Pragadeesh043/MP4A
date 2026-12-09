@@ -80,12 +80,13 @@ public sealed partial class MainWindow
 
     private async Task<object?> ImportPlaylistAsync()
     {
+        int revision = artworkRevision;
         var picker = new FileOpenPicker();
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
         picker.FileTypeFilter.Add(".m3u");
         picker.FileTypeFilter.Add(".m3u8");
         var file = await picker.PickSingleFileAsync();
-        if (file is null || !await EnsureFFmpegAsync())
+        if (file is null || revision != artworkRevision || resettingLibrary || !await EnsureFFmpegAsync())
             return null;
         string[] entries = await PlaylistFiles.ReadEntriesAsync(file.Path, libraryLifetime.Token);
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -93,6 +94,8 @@ public sealed partial class MainWindow
         int skipped = 0;
         foreach (string entry in entries)
         {
+            if (revision != artworkRevision || resettingLibrary)
+                return null;
             try
             {
                 string path = PlaylistFiles.ResolveEntry(file.Path, entry);
@@ -107,6 +110,8 @@ public sealed partial class MainWindow
                 if (track is null || track.Missing)
                 {
                     track = await Media.ProbeAsync(path);
+                    if (revision != artworkRevision || resettingLibrary)
+                        return null;
                     SaveTrack(track);
                 }
                 if (keys.Add(track.Key))

@@ -79,16 +79,37 @@ public sealed partial class MainWindow
         var resolve = CaptureLibraryOrder(anchor);
         return await Task.Run(() =>
         {
-            var tracks = new List<Track>(5);
-            var cursor = anchor;
-            while (tracks.Count < 5 && resolve(cursor, false) is { } next)
-            {
-                tracks.Add(next);
-                cursor = next;
-            }
+            var tracks = UpcomingShuffle(anchor, resolve);
             var covers = thumbnails.ReadCovers(tracks.Select(item => item.Key));
             return tracks.Select(item => ToWebTrack(item, covers.GetValueOrDefault(item.Key))).ToArray();
         }, libraryLifetime.Token);
+    }
+
+    private static List<Track> UpcomingShuffle(Track anchor, Func<Track, bool, Track?> resolve)
+    {
+        var tracks = new List<Track>(5);
+        while (tracks.Count < 5 && resolve(anchor, false) is { } next)
+        {
+            tracks.Add(next);
+            anchor = next;
+        }
+        return tracks;
+    }
+
+    private async Task JumpToShuffleAsync(string id, string anchorId, int revision, int catalogRevision)
+    {
+        if (playback is { } session)
+            SyncTrack(session);
+        if (!shuffleEnabled || webQueued.Length != 0 || track is not { } anchor ||
+            anchor.Key != anchorId || revision != queueRevision || catalogRevision != webCatalogRevision)
+            throw new InvalidOperationException("Up Next changed. Choose a song from the updated list.");
+
+        var selected = UpcomingShuffle(anchor, CaptureLibraryOrder(anchor))
+            .Find(item => item.Key == id);
+        if (selected is null)
+            throw new InvalidOperationException("That song is no longer available in Up Next.");
+        DisplayTrack(selected);
+        await StartAsync(0);
     }
 
     private Func<Track, bool, Track?> CaptureQueue(Track anchor)

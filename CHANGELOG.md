@@ -1,5 +1,22 @@
 # Changelog
 
+## v1.0.7
+
+### Library and playback
+
+- **Reset library** replaces Reindex library in Settings. After confirmation, it clears the catalog, cached artwork, listening history, playback queue, playlists, and remembered music folders. Audio files, output preferences, and custom EQ presets are preserved.
+- **Up Next** lets you play a track directly from the Shuffle preview when the manual queue is empty. Selecting a preview entry skips the entries before it and continues in the existing shuffle order.
+
+### Windows 11 taskbar widget
+
+- Added an optional controller under **Settings → Show taskbar widget**. It displays album art and previous, play/pause, and next controls in a small rounded black panel.
+- The widget uses an available slot on the left half of the taskbar. It renders above the taskbar surface and clips the artwork to its own tile. Availability depends on the taskbar layout and available space.
+
+### Packaging
+
+- The Store packaging script generates and validates a package-level resource index with the startup XAML resources.
+- The desktop executable declares per-monitor DPI awareness in its manifest.
+
 ## v1.0.6
 
 ### Interface

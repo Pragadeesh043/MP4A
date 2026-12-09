@@ -117,13 +117,13 @@ public sealed partial class MainWindow
 
     private async Task CheckMusicFolders()
     {
-        if (!ready || checkingMounts || musicSources.Count == 0)
+        if (!ready || resettingLibrary || checkingMounts || musicSources.Count == 0)
             return;
         checkingMounts = true;
         try
         {
             var volumes = await Task.Run(MusicSource.MountedVolumes);
-            if (!ready)
+            if (!ready || resettingLibrary)
                 return;
             bool pathsChanged = false;
             foreach (var source in musicSources.ToArray())

@@ -2,7 +2,7 @@
 
 **MP4A** (**M**usic **P**layer **4** **A**udiophiles) is a local Windows 11 desktop music player built for bit-perfect playback, headphone DSP, and real-time signal inspection. It indexes and plays music from its original location on your PC.
 
-[**Download**](https://github.com/Pragadeesh043/MP4A/releases/latest) · [Microsoft Store](https://apps.microsoft.com/) · [Report an Issue](https://github.com/Pragadeesh043/MP4A/issues) · [Privacy Policy](PRIVACY.md)
+[**Download for Windows 11 x64**](https://github.com/Pragadeesh043/MP4A/releases/latest) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Pragadeesh043/MP4A/issues) · [Privacy policy](PRIVACY.md)
 
 ![MP4A album view showing the track list, live signal, and Up Next queue](screenshots/album-browse.png)
 
@@ -10,11 +10,12 @@
 
 ### Local Library & Navigation
 
-- **Import and browse.** Add folders or individual files, or reindex the library from **Settings**. Browse albums and editions, filter by folder, or sort tracks by artist or album artist. Discover shows recently played tracks and rotates through the library in Cover Flow every four seconds.
+- **Import and browse.** Add folders or individual files from **Settings**. Browse albums and editions, filter by folder, or sort by artist or album artist. The catalog and artwork are cached locally, so entries can remain visible while a removable music drive is disconnected. Reconnect the drive to play its tracks.
+- **Reset library.** Use **Settings → Reset library…** to clear the local catalog and artwork cache, listening history, queue, playlists, and remembered folders. The confirmation explains what is cleared. Your original audio files, output preferences, and custom EQ presets are preserved.
 - **Discover Cover Flow.** Discover reshuffles albums on entry. Click a cover to open its album, or use the arrow keys when a cover has focus. The featured album gives the carousel its own glow, and reduced motion turns off automatic rotation and drift.
 - **Playlists.** Create named playlists, add the current track from either player view, and remove entries or delete a playlist. Your playlists appear on Discover and in the sidebar. The Playlists view imports and exports UTF-8 `.m3u` and `.m3u8` files containing local audio paths.
-- **Search and playlists.** Press `Ctrl+K` to search the current view as you type. Music searches match titles, artists, albums, and metadata tags. Open **Top rated** (four stars or more) or **Frequently played** (three plays or more), or save filters for codec, sample rate, bit depth, dynamic range, genre, year, rating, and play count as smart playlists.
-- **Up Next.** Add, play, or remove manually queued tracks. With Shuffle on and an empty manual queue, the panel previews up to five upcoming tracks. **Repeat One** loops the current song and still lets you skip manually.
+- **Search and filters.** Press `Ctrl+K` to search the current view by title, artist, album, or metadata tags. Open **Library tools** for filters including codec, sample rate, bit depth, genre, rating, and play count.
+- **Up Next.** Add, play, or remove manually queued tracks. When the manual queue is empty and Shuffle is on, select one of the next five entries to play it now and continue from that point in the shuffle order. **Repeat One** loops the current song and still lets you skip manually.
 - **Keyboard shortcuts.** Press Space to play or pause, Left or Right to seek five seconds, and hold Shift to seek 30 seconds. Up and Down adjust volume where the output supports it. Press `M` to mute or restore volume, `S` to toggle shuffle, and Escape to close the active panel. Open **Settings → Keyboard shortcuts** for the full list.
 - **Formats.** Play E-AC-3 (Dolby Digital Plus) in M4A with the bundled decoder, along with FLAC, ALAC, WAV, AIFF/AIFC, WavPack, APE, TAK, AAC, MP3, Opus, Ogg Vorbis, Musepack, DSF, and DSDIFF. Open CUE sheets as individual tracks and import SACD ISOs with the optional helper below.
 
@@ -41,6 +42,7 @@
 
 - **Now Playing.** Expand the player for a dithered backdrop drawn from album art. While music plays, the main interface takes on a tint from the playing track’s artwork. Follow time-synced lyrics from embedded tags or a matching `.lrc` file, and select a line to seek.
 - **Settings.** Open Settings from the sidebar to find the installed build version, GitHub links, and shortcuts to output settings, DSP, and the keyboard reference.
+- **Taskbar widget (experimental).** Choose **Settings → Show taskbar widget** for a compact rounded black controller with album art and previous, play/pause, and next buttons. It appears in an available slot on the left half of the Windows 11 taskbar. Use **Hide taskbar widget** to remove it. Placement depends on the taskbar layout and available space.
 - **Track Info.** See format, sample rate, bit depth, channels, bitrate, and duration. Open file details for the path, container, size, tags, and rating. View full-size artwork and local PDF booklets.
 - **File analysis.** Scan tracks or editions for loudness and ReplayGain. Track scans also report true peak, estimated dynamic range, spectral cutoff checks, and file integrity via FLAC PCM MD5 verification or a SHA-256 hash.
 
@@ -53,7 +55,6 @@
 
 ## Installation & System Requirements
 
-- **Microsoft Store.** Search for **MP4A** by **Pragadeesh** and select **Install** if it’s available in your region. [Open Microsoft Store](https://apps.microsoft.com/)
 - **GitHub Releases.** Download and run `MP4A-Setup-x64.exe`. The GitHub installer is unsigned. [Get the installer](https://github.com/Pragadeesh043/MP4A/releases/latest)
 
 Windows 11 x64 is the target platform. The installer and Store package bundle FFmpeg, FFprobe, .NET, and the Windows App SDK runtime. The interface requires WebView2 Evergreen. If prompted, install the runtime and choose **Reload Glassroom**. [Download WebView2](https://developer.microsoft.com/microsoft-edge/webview2/#download-section)
@@ -67,6 +68,6 @@ For SACD ISO import, place the optional `sacd_extract.exe` in the installed `Too
 - [Build and contribute](docs/development.md)
 - [Audio modes and DSP](docs/audio.md) · [Verification notes](docs/audio.md#verification)
 - [Release checklist](docs/release.md) · [Changelog](CHANGELOG.md)
-- [Third-party notices](THIRD-PARTY-NOTICES.md) and [FFmpeg source archive](https://github.com/Pragadeesh043/MP4A/releases/download/v1.0.4/MP4A-FFmpeg-8.0.3-win64-source.tar.gz)
+- [Third-party notices](THIRD-PARTY-NOTICES.md) and [FFmpeg source archive](https://github.com/Pragadeesh043/MP4A/releases/download/v1.0.7/MP4A-FFmpeg-8.0.3-win64-source.tar.gz)
 
 MP4A is available under the [MIT License](LICENSE). Third-party components retain their own licenses.

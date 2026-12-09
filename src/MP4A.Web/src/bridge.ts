@@ -66,6 +66,10 @@ export type Commands = {
   editPlaylist: { args: { playlistId: string; trackId: string; action: 'add' | 'remove' }; result: boolean }
   deletePlaylist: { args: { id: string }; result: null }
   shufflePreview: { args: Record<string, never>; result: Track[] }
+  jumpShuffle: { args: { id: string; anchorId: string; revision: number; catalogRevision: number }; result: null }
+  resetLibrary: { args: Record<string, never>; result: null }
+  taskbarWidget: { args: Record<string, never>; result: boolean }
+  toggleTaskbarWidget: { args: Record<string, never>; result: boolean }
   importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number } | null }
   exportPlaylist: { args: { id: string }; result: null }
   appInfo: { args: Record<string, never>; result: { version: string | null; cavernAvailable?: boolean } }

@@ -165,7 +165,7 @@ public sealed partial class MainWindow
             object? data = await HandleGlassroomRequest(method, args);
             if (!ready || glassroom is null)
                 return;
-            if (method is "play" or "pause" or "seek" or "next" or "previous" or "volume" or "enqueue" or "remove" or "jump" or "selectOutput" or "saveOutput" or "createPlaylist" or "editPlaylist" or "deletePlaylist")
+            if (method is "play" or "pause" or "seek" or "next" or "previous" or "volume" or "enqueue" or "remove" or "jump" or "jumpShuffle" or "selectOutput" or "saveOutput" or "createPlaylist" or "editPlaylist" or "deletePlaylist")
                 PublishWebState(force: true);
             PostGlassroom(new { v = 1, id, ok = true, result = data });
         }
@@ -183,6 +183,8 @@ public sealed partial class MainWindow
 
     private async Task<object?> HandleGlassroomRequest(string method, JsonElement args)
     {
+        if (resettingLibrary && method != "state")
+            throw new InvalidOperationException("The library is being reset.");
         switch (method)
         {
             case "appInfo":
@@ -222,6 +224,17 @@ public sealed partial class MainWindow
             case "shufflePreview":
                 await libraryInitialization;
                 return await ReadShufflePreview();
+            case "jumpShuffle":
+                await JumpToShuffleAsync(WebText(args, "id"), WebText(args, "anchorId"),
+                    args.GetProperty("revision").GetInt32(), args.GetProperty("catalogRevision").GetInt32());
+                break;
+            case "resetLibrary":
+                await ResetLibraryAsync();
+                break;
+            case "taskbarWidget":
+                return taskbarWidget is not null;
+            case "toggleTaskbarWidget":
+                return await ToggleTaskbarWidgetAsync();
             case "importPlaylist":
                 await libraryInitialization;
                 return await ImportPlaylistAsync();

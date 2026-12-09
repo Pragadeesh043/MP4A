@@ -27,6 +27,32 @@ internal sealed partial class ArtworkCache(string directory, int memoryLimit = 1
     private int reportedDatabaseError;
     private bool initialized;
 
+    public async Task ClearAsync()
+    {
+        await Task.WhenAll(pending.Values.Select(job => job.Value)).ConfigureAwait(false);
+        lock (databaseGate)
+        {
+            using var db = OpenDatabase();
+            using var transaction = db.BeginTransaction();
+            using var command = db.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM cover_links; DELETE FROM cover_assets; DELETE FROM thumbnails;";
+            command.ExecuteNonQuery();
+            transaction.Commit();
+            command.Transaction = null;
+            command.CommandText = "PRAGMA wal_checkpoint(TRUNCATE);";
+            command.ExecuteNonQuery();
+            foreach (string path in Directory.EnumerateFiles(directory, "*.png"))
+                File.Delete(path);
+        }
+        lock (memoryGate)
+        {
+            recent.Clear();
+            memory.Clear();
+            memoryBytes = 0;
+        }
+    }
+
     public Task<byte[]> GetAsync(string path, bool embedded, CancellationToken cancellation = default)
     {
         cancellation.ThrowIfCancellationRequested();
