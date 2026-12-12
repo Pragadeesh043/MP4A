@@ -156,6 +156,10 @@ export class DemoBridge implements Bridge {
 
   private async dispatch({ method, args }: Request): Promise<unknown> {
     switch (method) {
+      case 'importResults': return { scanningSourceId: null, importing: false, sources: [] }
+      case 'playbackHealth':
+      case 'metadataPeers': return []
+
       case 'state': return this.state()
       case 'library': return library(args)
       case 'featuredAlbums': return this.featured

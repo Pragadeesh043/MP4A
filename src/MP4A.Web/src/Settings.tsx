@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DesktopAction } from './bridge'
+import type { ImportResults } from './desktop'
 import { Player, useResource } from './player'
 import type { Notify } from './NowPlaying'
 
@@ -71,6 +72,7 @@ export function Settings({ player, notify, open, desktopAction }: {
         <button type="button" className="load-more" key={action} onClick={() => desktopAction(action)}>{label}</button>)}
         <button type="button" className="load-more" onClick={() => notify(player.send('resetLibrary', {}))}>Reset library…</button>
       </div>
+      <LibraryImports player={player} />
     </section>
     <section className="tool-card">
       <h2>Player preferences</h2>
@@ -83,4 +85,66 @@ export function Settings({ player, notify, open, desktopAction }: {
       {widgetMessage && <p role="status">{widgetMessage}</p>}
     </section>
   </section>
+}
+
+function LibraryImports({ player }: { player: Player }) {
+  const [data, setData] = useState<ImportResults>()
+  const [error, setError] = useState('')
+  const [retrying, setRetrying] = useState(false)
+  const [limits, setLimits] = useState<Record<string, number>>({})
+  useEffect(() => {
+    let active = true
+    let timer = 0
+    async function refresh() {
+      try {
+        const result = await player.bridge.request('importResults', {})
+        if (active) setData(result)
+      } catch (failure) {
+        if (active) setError((failure as Error).message)
+      }
+      if (active) timer = window.setTimeout(refresh, 1500)
+    }
+    void refresh()
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [player])
+
+  async function retry(id: string) {
+    setRetrying(true)
+    setError('')
+    try {
+      await player.bridge.request('retryImport', { id })
+      setData(await player.bridge.request('importResults', {}))
+    } catch (failure) {
+      setError((failure as Error).message)
+    } finally {
+      setRetrying(false)
+    }
+  }
+
+  return <>
+    {Boolean(data?.sources.length) && <h3>Music sources and import results</h3>}
+    {data?.sources.map(source => {
+      const result = source.result
+      const limit = limits[source.id] ?? 20
+      const scanning = source.id ? data.scanningSourceId === source.id : data.importing
+      return <details key={source.id}>
+        <summary>{source.name} · {source.online ? 'Online' : 'Offline'}{scanning ? ' · Indexing…' : ''}</summary>
+        {result && <>
+          <p>{result.imported.toLocaleString()} tracks indexed · {result.skipped.toLocaleString()} files skipped · {result.failures.length.toLocaleString()} files failed</p>
+          <p>{new Date(result.completedAt).toLocaleString()}</p>
+          {result.failures.length > 0 && <>
+            <ul>{result.failures.slice(0, limit).map((failure, index) =>
+              <li key={index}><strong>{failure.file}</strong> · {failure.reason}</li>)}</ul>
+            <div className="tool-actions">
+              {result.failures.length > limit && <button className="load-more"
+                onClick={() => setLimits(current => ({ ...current, [source.id]: limit + 20 }))}>Show more failures</button>}
+              <button className="load-more" disabled={!source.online || retrying || data.importing || data.scanningSourceId !== null}
+                onClick={() => void retry(source.id)}>Retry failed files</button>
+            </div>
+          </>}
+        </>}
+      </details>
+    })}
+    {error && <p role="alert">{error}</p>}
+  </>
 }

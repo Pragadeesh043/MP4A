@@ -7,6 +7,25 @@ internal sealed record StoredCover(string? Asset, string? Preview);
 
 internal sealed partial class ArtworkCache
 {
+    public void ForgetCover(string key)
+    {
+        lock (databaseGate)
+        {
+            try
+            {
+                using var db = OpenDatabase();
+                using var command = db.CreateCommand();
+                command.CommandText = "DELETE FROM cover_links WHERE track=$track";
+                command.Parameters.AddWithValue("$track", key);
+                command.ExecuteNonQuery();
+            }
+            catch (Exception error) when (error is SqliteException or IOException or UnauthorizedAccessException)
+            {
+                ReportDatabaseError(error);
+            }
+        }
+    }
+
     public Dictionary<string, StoredCover> ReadCovers(IEnumerable<string> keys)
     {
         var result = new Dictionary<string, StoredCover>(StringComparer.OrdinalIgnoreCase);

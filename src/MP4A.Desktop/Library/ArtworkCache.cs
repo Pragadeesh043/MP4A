@@ -53,23 +53,24 @@ internal sealed partial class ArtworkCache(string directory, int memoryLimit = 1
         }
     }
 
-    public Task<byte[]> GetAsync(string path, bool embedded, CancellationToken cancellation = default)
+    public Task<byte[]> GetAsync(string path, bool embedded, CancellationToken cancellation = default, int size = 640)
     {
         cancellation.ThrowIfCancellationRequested();
         var source = new FileInfo(path);
         if (!source.Exists)
             return Task.FromResult(Array.Empty<byte>());
+        string variant = size == 640 ? "v1" : $"v1-{size}";
         string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
-            $"v1|{embedded}|{source.FullName}|{source.Length}|{source.LastWriteTimeUtc.Ticks}")));
+            $"{variant}|{embedded}|{source.FullName}|{source.Length}|{source.LastWriteTimeUtc.Ticks}")));
 
         if (ReadMemory(key) is { } entry)
             return Task.FromResult(entry.Bytes);
 
-        var work = pending.GetOrAdd(key, _ => new(() => Task.Run(() => LoadAsync(key, source.FullName, embedded))));
+        var work = pending.GetOrAdd(key, _ => new(() => Task.Run(() => LoadAsync(key, source.FullName, embedded, size))));
         return work.Value.WaitAsync(cancellation);
     }
 
-    private async Task<byte[]> LoadAsync(string key, string path, bool embedded)
+    private async Task<byte[]> LoadAsync(string key, string path, bool embedded, int size)
     {
         try
         {
@@ -87,7 +88,7 @@ internal sealed partial class ArtworkCache(string directory, int memoryLimit = 1
             if (bytes is null)
             {
                 await decoders.WaitAsync(lifetime).ConfigureAwait(false);
-                try { (bytes, confirmedMiss) = await Media.ThumbnailAsync(path, embedded, lifetime).ConfigureAwait(false); }
+                try { (bytes, confirmedMiss) = await Media.ThumbnailAsync(path, embedded, lifetime, size).ConfigureAwait(false); }
                 finally { decoders.Release(); }
             }
             var entry = IsThumbnail(bytes) ? new Entry(bytes, 0) : new Entry([], confirmedMiss ? 0 : Now + MissingLifetime);

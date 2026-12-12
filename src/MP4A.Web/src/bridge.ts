@@ -1,5 +1,5 @@
 import type { BookletAsset, BookletPage, Dsp, DspAction, DspView, LibrarySettings, LiveSignal,
-  OutputConfiguration, OutputProfile, SignalReport, SmartFilter, TrackDetails } from './desktop'
+  ImportResults, MetadataEdits, OutputConfiguration, OutputProfile, PlaybackHealthEvent, SignalReport, SmartFilter, TrackDetails } from './desktop'
 export type { OutputConfiguration, OutputProfile } from './desktop'
 
 export type Track = {
@@ -45,7 +45,7 @@ export type Playback = {
   queueIndex: number
   liveSignal?: boolean
   desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; queueRevision: number; output: string; shuffled: boolean; repeatOne?: boolean; fullscreen?: boolean; customCaption?: boolean
-    signalPath?: { mode: string; dsp: boolean; pcmRate?: number | null } | null; mediaToolsAvailable?: boolean }
+    signalPath?: { mode: string; dsp: boolean; pcmRate?: number | null } | null; mediaToolsAvailable?: boolean; canResumeSource?: boolean }
 }
 
 export type LibraryQuery = {
@@ -94,6 +94,13 @@ export type Commands = {
   saveOutput: { args: { id: string; profile: OutputProfile }; result: null }
   librarySettings: { args: Record<string, never>; result: LibrarySettings }
   saveLibrary: { args: { filter: SmartFilter; sort: number; descending: boolean; name: string }; result: null }
+  importResults: { args: Record<string, never>; result: ImportResults }
+  retryImport: { args: { id: string }; result: null }
+  resumeSource: { args: Record<string, never>; result: null }
+  metadataPeers: { args: { id: string }; result: { id: string; title: string; album: string }[] }
+  saveLibraryMetadata: { args: { id: string; edits: MetadataEdits | null; peers?: string[]; shared?: MetadataEdits }; result: null }
+  setLibraryArtwork: { args: { id: string; clear: boolean }; result: boolean }
+  playbackHealth: { args: Record<string, never>; result: PlaybackHealthEvent[] }
   trackDetails: { args: { id: string }; result: TrackDetails }
   rateTrack: { args: { id: string; rating: number }; result: null }
   analyzeTrack: { args: { id: string; edition: boolean }; result: null }

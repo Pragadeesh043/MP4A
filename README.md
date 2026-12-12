@@ -10,7 +10,8 @@
 
 ### Local Library & Navigation
 
-- **Import and browse.** Add folders or individual files from **Settings**. Tracks appear in playable batches during a folder scan, and covers load as they come into view. Browse albums and editions, filter by folder, or sort by artist or album artist. The catalog and artwork are cached locally, so entries can remain visible while a removable music drive is disconnected. Reconnect the drive to play its tracks.
+- **Import and browse.** Add folders or individual files from **Settings**. Tracks appear in playable batches during a folder scan, and Browse loads 256px thumbnails as they come into view. Review import results, retry failed files, and resume an interrupted track after its music source reconnects.
+- **Library-only corrections.** Edit tags and artwork in Track Details. Corrections survive rescans, can be reverted, and leave the source files untouched.
 - **Reset library.** Use **Settings → Reset library…** to clear the local catalog and artwork cache, listening history, queue, playlists, and remembered folders. The confirmation explains what is cleared. Your original audio files, output preferences, and custom EQ presets are preserved.
 - **Discover Cover Flow.** Discover reshuffles albums on entry. Click a cover to open its album, or use the arrow keys when a cover has focus. The featured album gives the carousel its own glow, and reduced motion turns off automatic rotation and drift.
 - **Playlists.** Create named playlists, add the current track from either player view, and remove entries or delete a playlist. Your playlists appear on Discover and in the sidebar. The Playlists view imports and exports UTF-8 `.m3u` and `.m3u8` files containing local audio paths.
@@ -68,6 +69,6 @@ For SACD ISO import, place the optional `sacd_extract.exe` in the installed `Too
 - [Build and contribute](docs/development.md)
 - [Audio modes and DSP](docs/audio.md) · [Verification notes](docs/audio.md#verification)
 - [Release checklist](docs/release.md) · [Changelog](CHANGELOG.md)
-- [Third-party notices](THIRD-PARTY-NOTICES.md) and [FFmpeg source archive](https://github.com/Pragadeesh043/MP4A/releases/download/v1.0.8/MP4A-FFmpeg-8.0.3-win64-source.tar.gz)
+- [Third-party notices](THIRD-PARTY-NOTICES.md) and [FFmpeg source archive](https://github.com/Pragadeesh043/MP4A/releases/download/v1.0.9/MP4A-FFmpeg-8.0.3-win64-source.tar.gz)
 
 MP4A is available under the [MIT License](LICENSE). Third-party components retain their own licenses.

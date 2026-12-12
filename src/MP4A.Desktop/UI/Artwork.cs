@@ -9,7 +9,13 @@ namespace Soundroom;
 
 public sealed partial class MainWindow
 {
+    private const int BrowseCoverSize = 256;
+    private const int PlaybackCoverSize = 640;
     private readonly ArtworkCache thumbnails;
+
+    private static string CoverKey(Track item, bool browse) => browse
+        ? "browse256:" + (item.LibraryCover?.Asset is { } asset ? "asset:" + asset : item.Key)
+        : item.Key;
     private readonly object coverJobGate = new();
     private int artworkRevision;
     private readonly ConcurrentDictionary<string, Lazy<Task<(StoredCover? Cover, byte[] Bytes)>>> coverJobs =
@@ -28,47 +34,126 @@ public sealed partial class MainWindow
             "cover" or "folder" or "front" => 0, "back" or "disc" or "artist" or "booklet" => 1, _ => 2
         }).ThenBy(item => item, StringComparer.OrdinalIgnoreCase);
 
-    private async Task<(byte[] Bytes, string Path, bool Embedded)> ReadCoverSourceAsync(Track selected, CancellationToken cancellation)
+    private async Task<(byte[] Bytes, string Path, bool Embedded)> ReadCoverSourceAsync(Track selected, CancellationToken cancellation, int size)
     {
-        var embedded = await thumbnails.GetAsync(selected.Path, embedded: true, cancellation).ConfigureAwait(false);
+        var embedded = await thumbnails.GetAsync(selected.Path, embedded: true, cancellation, size).ConfigureAwait(false);
         if (embedded.Length > 0)
             return (embedded, selected.Path, true);
         return FindArtwork(selected.Folder).FirstOrDefault() is { } artwork
-            ? (await thumbnails.GetAsync(artwork, embedded: false, cancellation).ConfigureAwait(false), artwork, false)
+            ? (await thumbnails.GetAsync(artwork, embedded: false, cancellation, size).ConfigureAwait(false), artwork, false)
             : ([], selected.Path, true);
     }
 
-    private async Task<(StoredCover? Cover, byte[] Bytes)> PrepareCoverAsync(Track item, bool refresh = false, int? revision = null)
+    private async Task<(StoredCover? Cover, byte[] Bytes)> PrepareCoverAsync(Track item, bool refresh = false, int? revision = null, bool browse = false)
     {
+        if (!browse && item.LibraryCover is { Asset: { } customAsset } custom)
+            return (custom, await Task.Run(() => thumbnails.ReadCoverAsset(customAsset), libraryLifetime.Token));
+        string key = CoverKey(item, browse);
         var requested = new Lazy<Task<(StoredCover? Cover, byte[] Bytes)>>(() => Task.Run<(StoredCover? Cover, byte[] Bytes)>(async () =>
         {
             try
             {
                 var cancellation = libraryLifetime.Token;
-                var existing = thumbnails.ReadCovers([item.Key]).GetValueOrDefault(item.Key);
+                var existing = thumbnails.ReadCovers([key]).GetValueOrDefault(key);
                 if (existing is not null && (!refresh || !File.Exists(item.Path)))
                     return (existing, existing.Asset is { } id ? thumbnails.ReadCoverAsset(id) : []);
+                if (browse)
+                {
+                    var full = item.LibraryCover ?? thumbnails.ReadCovers([item.Key]).GetValueOrDefault(item.Key);
+                    if (full?.Asset is { } fullAsset)
+                    {
+                        var original = thumbnails.ReadCoverAsset(fullAsset);
+                        if (original.Length > 0)
+                        {
+                            var smaller = await ResizeCoverAsync(original, BrowseCoverSize, BitmapEncoder.PngEncoderId, cancellation)
+                                .ConfigureAwait(false);
+                            var thumb = await thumbnails.StoreCoverAsync(key, smaller,
+                                image => Task.FromResult(full.Preview ?? "")).ConfigureAwait(false);
+                            return (thumb, smaller);
+                        }
+                    }
+                }
                 if (!File.Exists(item.Path))
                     return (null, []);
-                var (bytes, path, embedded) = await ReadCoverSourceAsync(item, cancellation).ConfigureAwait(false);
+                var (bytes, path, embedded) = await ReadCoverSourceAsync(item, cancellation,
+                    browse ? BrowseCoverSize : PlaybackCoverSize).ConfigureAwait(false);
                 if (bytes.Length == 0 && existing?.Asset is { } previous)
                     return (existing, thumbnails.ReadCoverAsset(previous));
-                var cover = await thumbnails.StoreCoverAsync(item.Key, bytes,
+                var cover = await thumbnails.StoreCoverAsync(key, bytes,
                     image => EncodeCoverPreviewAsync(image, path, embedded, cancellation)).ConfigureAwait(false);
                 return (cover, bytes);
             }
-            finally { coverJobs.TryRemove(item.Key, out _); }
+            finally { coverJobs.TryRemove(key, out _); }
         }, CancellationToken.None));
         Lazy<Task<(StoredCover? Cover, byte[] Bytes)>> job;
         lock (coverJobGate)
         {
             if (resettingLibrary || (revision.HasValue && revision.Value != artworkRevision))
                 return (null, []);
-            job = coverJobs.GetOrAdd(item.Key, requested);
+            job = coverJobs.GetOrAdd(key, requested);
         }
         var result = await job.Value.ConfigureAwait(false);
         return refresh && !ReferenceEquals(job, requested)
-            ? await PrepareCoverAsync(item, refresh: true, revision).ConfigureAwait(false) : result;
+            ? await PrepareCoverAsync(item, refresh: true, revision, browse).ConfigureAwait(false) : result;
+    }
+
+    private async Task<(byte[] Bytes, string? Preview, bool Retry)> ReadWebCover(Track item, bool album, bool browse)
+    {
+        var cancellation = libraryLifetime.Token;
+        Track[] candidates = [item];
+        if (album && item.Album.Length > 0)
+        {
+            // Limit each visible tile's disk work. A sibling can supply artwork when the first track has none.
+            var edition = await Task.Run(() => library.Page(
+                new("", new SmartFilter(), Album: item.AlbumGroup, Edition: item.Edition), 0, 8).Tracks, cancellation);
+            candidates = [item, .. edition.Where(track => track.Key != item.Key)];
+        }
+
+        var cached = await Task.Run(() => thumbnails.ReadCovers(candidates.Select(track => CoverKey(track, browse))), cancellation);
+        var fullCovers = browse ? await Task.Run(() => thumbnails.ReadCovers(candidates.Select(track => track.Key)), cancellation) : null;
+        foreach (var candidate in candidates)
+        {
+            var existing = (!browse ? candidate.LibraryCover : null) ?? cached.GetValueOrDefault(CoverKey(candidate, browse));
+            if (existing?.Asset is not { } asset)
+                continue;
+            var bytes = await Task.Run(() => thumbnails.ReadCoverAsset(asset), cancellation);
+            if (bytes.Length > 0)
+                return (bytes, existing.Preview, false);
+        }
+
+        bool offline = false;
+        foreach (var candidate in candidates)
+        {
+            if (browse && (candidate.LibraryCover ?? fullCovers?.GetValueOrDefault(candidate.Key))?.Asset is not null)
+            {
+                var resized = await PrepareCoverAsync(WithMountedPath(candidate),
+                    refresh: cached.ContainsKey(CoverKey(candidate, true)), browse: true);
+                if (resized.Bytes.Length > 0)
+                    return (resized.Bytes, resized.Cover?.Preview, false);
+            }
+            if (candidate.SourceId is { } source && !mountedSources.ContainsKey(source))
+            {
+                offline = true;
+                continue;
+            }
+            if (cached.TryGetValue(CoverKey(candidate, browse), out var existing) && existing.Asset is null)
+                continue;
+            if (Volatile.Read(ref playback)?.NeedsArtworkBackpressure == true || resettingLibrary)
+                return ([], null, true);
+
+            var mounted = WithMountedPath(candidate);
+            if (!File.Exists(mounted.Path))
+            {
+                offline = true;
+                continue;
+            }
+            var prepared = await PrepareCoverAsync(mounted, refresh: existing?.Asset is not null, browse: browse);
+            if (prepared.Bytes.Length > 0)
+                return (prepared.Bytes, prepared.Cover?.Preview, false);
+            // Avoid marking a disappearing drive as an album without artwork.
+            offline |= !File.Exists(mounted.Path);
+        }
+        return ([], null, offline);
     }
 
     private async Task WarmCoverAsync(Track item, bool refresh = false, int? revision = null)
@@ -78,6 +163,8 @@ public sealed partial class MainWindow
             await SourceScanner.WaitForPlaybackAsync(() => Volatile.Read(ref playback)?.NeedsScanBackpressure == true,
                 libraryLifetime.Token);
             await PrepareCoverAsync(item, refresh, revision);
+            if (refresh && item.LibraryCover is null)
+                thumbnails.ForgetCover(CoverKey(item, true));
         }
         catch (OperationCanceledException) when (libraryLifetime.IsCancellationRequested) { }
         catch (Exception error) { Diagnostics.Write("Indexing cover artwork", error); }
@@ -118,26 +205,8 @@ public sealed partial class MainWindow
         const int size = 96;
         try
         {
-            using var input = await ImageStream(bytes) ?? throw new InvalidOperationException("The cover is empty.");
-            var decoder = await BitmapDecoder.CreateAsync(input);
-            double scale = Math.Min(1, (double)size / Math.Max(decoder.PixelWidth, decoder.PixelHeight));
-            var transform = new BitmapTransform
-            {
-                ScaledWidth = Math.Max(1, (uint)Math.Round(decoder.PixelWidth * scale)),
-                ScaledHeight = Math.Max(1, (uint)Math.Round(decoder.PixelHeight * scale)),
-                InterpolationMode = BitmapInterpolationMode.Fant
-            };
-            using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
-                transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb);
-            using var output = new InMemoryRandomAccessStream();
-            var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.JpegEncoderId, output);
-            encoder.SetSoftwareBitmap(bitmap);
-            await encoder.FlushAsync();
-            output.Seek(0);
-            using var stream = output.AsStreamForRead();
-            using var preview = new MemoryStream();
-            await stream.CopyToAsync(preview).ConfigureAwait(false);
-            return "data:image/jpeg;base64," + Convert.ToBase64String(preview.ToArray());
+            var preview = await ResizeCoverAsync(bytes, size, BitmapEncoder.JpegEncoderId, cancellation).ConfigureAwait(false);
+            return "data:image/jpeg;base64," + Convert.ToBase64String(preview);
         }
         catch (Exception error)
         {
@@ -148,6 +217,30 @@ public sealed partial class MainWindow
             return preview.Length == 0 ? "" :
                 $"data:image/{(ArtworkCache.IsWebP(preview) ? "webp" : "png")};base64,{Convert.ToBase64String(preview)}";
         }
+    }
+
+    private static async Task<byte[]> ResizeCoverAsync(byte[] bytes, int size, Guid encoderId, CancellationToken cancellation)
+    {
+        using var input = await ImageStream(bytes) ?? throw new InvalidOperationException("The cover is empty.");
+        var decoder = await BitmapDecoder.CreateAsync(input);
+        double scale = Math.Min(1, (double)size / Math.Max(decoder.PixelWidth, decoder.PixelHeight));
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = Math.Max(1, (uint)Math.Round(decoder.PixelWidth * scale)),
+            ScaledHeight = Math.Max(1, (uint)Math.Round(decoder.PixelHeight * scale)),
+            InterpolationMode = BitmapInterpolationMode.Fant
+        };
+        using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore,
+            transform, ExifOrientationMode.IgnoreExifOrientation, ColorManagementMode.ColorManageToSRgb);
+        using var output = new InMemoryRandomAccessStream();
+        var encoder = await BitmapEncoder.CreateAsync(encoderId, output);
+        encoder.SetSoftwareBitmap(bitmap);
+        await encoder.FlushAsync();
+        output.Seek(0);
+        using var stream = output.AsStreamForRead();
+        using var preview = new MemoryStream();
+        await stream.CopyToAsync(preview).ConfigureAwait(false);
+        return preview.ToArray();
     }
 
     private async Task<object> ReadBooklet(string id)

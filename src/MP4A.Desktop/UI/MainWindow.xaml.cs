@@ -114,6 +114,7 @@ public sealed partial class MainWindow : Window
             if (playback is not { } session)
                 return;
             SyncTrack(session);
+            InspectPlaybackHealth(session);
 #if MP4A_DEV
             session.LogBufferEvents();
 #endif
@@ -227,6 +228,7 @@ public sealed partial class MainWindow : Window
     private void DisplayTrack(Track selected)
     {
         ConsumeQueuedTrack(selected.Key);
+        disconnectedTrackId = null;
         track = selected;
         resumePosition = 0;
         channel = 0;
@@ -336,18 +338,21 @@ public sealed partial class MainWindow : Window
 
     private async Task Import(IEnumerable<string> paths)
     {
-        if (importing || reindexing)
+        if (resettingLibrary || importing || reindexing)
             return;
         importing = true;
-        int imported = 0, failed = 0;
-        string failure = "";
+        int imported = 0, skipped = 0;
+        var failures = new List<ImportFailure>();
         try
         {
             var cueSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (string path in paths.OrderBy(path => !System.IO.Path.GetExtension(path).Equals(".cue", StringComparison.OrdinalIgnoreCase)))
             {
                 if (cueSources.Contains(path))
+                {
+                    skipped++;
                     continue;
+                }
                 status = $"Reading {System.IO.Path.GetFileName(path)}";
                 try
                 {
@@ -362,18 +367,17 @@ public sealed partial class MainWindow : Window
                         if (item.CueIndex > 0)
                             cueSources.Add(item.Path);
                         var prior = library.FindTrack(item.Key);
-                        SaveTrack(prior is null ? item : item with
-                        {
-                            Rating = prior.Rating, PlayCount = prior.PlayCount, Analysis = prior.Analysis
-                        });
+                        SaveTrack(prior is null ? item : item.KeepLibraryEdits(prior));
                         await WarmCoverAsync(item, refresh: true);
                         imported++;
                     }
                 }
-                catch (Exception error) { failed++; failure = Diagnostics.Report($"Importing {System.IO.Path.GetFileName(path)}", error); }
+                catch (Exception error) { failures.Add(ReadImportFailure(path, error)); }
             }
             RefreshLibrary();
-            status = failed == 0 ? $"Added {imported} tracks." : $"Added {imported} · {failed} failed. {failure}";
+            SaveImportResult("", new ImportResult(DateTimeOffset.Now, imported, skipped, failures.ToArray()));
+            status = failures.Count == 0 ? $"Added {imported} tracks." :
+                $"Added {imported} tracks · {failures.Count} failed. See import results in Settings.";
         }
         finally { importing = false; }
     }
@@ -433,6 +437,7 @@ public sealed partial class MainWindow : Window
                 Stop();
                 if (args.Exception is { } error)
                 {
+                    RecordPlaybackHealth("Playback interrupted", session.Device.Name, session.Position);
                     if (error is FFmpegFailure)
                         ShowPlaybackError(session.CurrentTrack, error);
                     else
@@ -442,6 +447,8 @@ public sealed partial class MainWindow : Window
             });
             session.SetAnalysisEnabled(presentationVisible && liveSignal);
             session.Open(device, WindowNative.GetWindowHandle(this));
+            disconnectedTrackId = null;
+            RecordPlaybackRoute(session);
             session.Update(dsp, DigitalVolume());
             session.Inspect(channel);
             RefreshPresentation();
@@ -484,7 +491,12 @@ public sealed partial class MainWindow : Window
         lastSignal = null;
         timer.Stop();
         visibilityTimer.Stop();
-        session?.Dispose();
+        if (session is not null)
+        {
+            InspectPlaybackHealth(session);
+            healthSession = null;
+            session.Dispose();
+        }
     }
 
     private async Task MoveAsync(int direction)

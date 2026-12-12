@@ -54,9 +54,13 @@ public sealed partial class MainWindow
                 watcher.Dispose();
             watchers.Clear();
             dirtySources.Clear();
+            importResults.Clear();
+            playbackHealth.Clear();
+            lastHealthRoute = null;
             mountedSources.Clear();
             musicSources.Clear();
             track = null;
+            disconnectedTrackId = null;
             bookletKey = null;
             bookletAssets = [];
             smartFilter = new();

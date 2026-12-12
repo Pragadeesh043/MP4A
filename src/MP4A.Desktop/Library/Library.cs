@@ -37,6 +37,43 @@ internal sealed record Track(string Path, string Title, string Artist, string Al
     public string Tag(params string[] keys) =>
         keys.Select(key => Tags.FirstOrDefault(pair => pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value)
             .FirstOrDefault(value => !string.IsNullOrEmpty(value)) ?? "";
+    public TrackMetadataEdits? MetadataEdits { get; init; }
+    public OriginalTrackMetadata? OriginalMetadata { get; init; }
+    public StoredCover? LibraryCover { get; init; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string MetadataAlbumArtist => Tag("albumartist", "album_artist");
+
+    public Track WithMetadataEdits(TrackMetadataEdits? edits)
+    {
+        var original = OriginalMetadata ?? new(Title, Artist, Album, Tags);
+        if (edits is null || edits.IsEmpty)
+            return this with { Title = original.Title, Artist = original.Artist, Album = original.Album,
+                Tags = original.Tags, OriginalMetadata = null, MetadataEdits = null };
+
+        var tags = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in original.Tags)
+            tags[pair.Key] = pair.Value;
+        if (edits.Title is { } title)
+            tags["title"] = title;
+        if (edits.Artist is { } artist)
+            tags["artist"] = artist;
+        if (edits.Album is { } album)
+            tags["album"] = album;
+        if (edits.AlbumArtist is { } albumArtist)
+        {
+            tags.Remove("album_artist");
+            tags["albumartist"] = albumArtist;
+        }
+        return this with { Title = edits.Title ?? original.Title, Artist = edits.Artist ?? original.Artist,
+            Album = edits.Album ?? original.Album, Tags = tags, MetadataEdits = edits, OriginalMetadata = original };
+    }
+
+    public Track KeepLibraryEdits(Track prior) => WithMetadataEdits(prior.MetadataEdits) with
+    {
+        LibraryCover = prior.LibraryCover, Rating = prior.Rating, PlayCount = prior.PlayCount, Analysis = prior.Analysis
+    };
+
     public int Rating { get; init; }
     public int PlayCount { get; init; }
     public TrackAnalysis? Analysis { get; init; }
@@ -186,32 +223,27 @@ internal static class Media
     }
 
     public static async Task<byte[]> CoverAsync(string path, int index = 0) =>
-        (await ReadArtworkAsync(path, $"0:v:disp:attached_pic:{index}", 800, webp: false, default).ConfigureAwait(false)).Bytes;
+        (await ReadArtworkAsync(path, $"0:v:disp:attached_pic:{index}", 800, default).ConfigureAwait(false)).Bytes;
 
     internal static async Task<(byte[] Bytes, bool NoEmbeddedCover)> ThumbnailAsync(
         string path, bool embedded, CancellationToken cancellation, int size = 640)
     {
         string map = embedded ? "0:v:disp:attached_pic:0" : "0:v:0";
-        var result = await ReadArtworkAsync(path, map, size, webp: true, cancellation).ConfigureAwait(false);
-        if (result.Error.Contains("Unknown encoder 'libwebp'", StringComparison.OrdinalIgnoreCase))
-            result = await ReadArtworkAsync(path, map, size, webp: false, cancellation).ConfigureAwait(false);
+        var result = await ReadArtworkAsync(path, map, size, cancellation).ConfigureAwait(false);
         return (result.Bytes, embedded && result.Bytes.Length == 0 &&
             result.Error.Contains("Stream map", StringComparison.Ordinal) &&
             result.Error.Contains("matches no streams", StringComparison.Ordinal));
     }
 
     private static async Task<(byte[] Bytes, string Error)> ReadArtworkAsync(
-        string path, string stream, int size, bool webp, CancellationToken cancellation)
+        string path, string stream, int size, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        string[] encoding = webp
-            ? ["-c:v", "libwebp", "-q:v", "78", "-compression_level", "4", "-pix_fmt", "yuva420p", "-f", "image2pipe"]
-            : ["-c:v", "png", "-pix_fmt", "rgba", "-f", "image2pipe"];
         // These commands convert one image. A full filter and codec thread pool adds overhead per cover.
         using var process = Start("ffmpeg", ["-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe",
             "-filter_threads", "1", "-threads", "1", "-i", path,
             "-map", stream, "-frames:v", "1", "-vf",
-            $"scale={size}:{size}:force_original_aspect_ratio=decrease", "-threads", "1", .. encoding, "pipe:1"]);
+            $"scale={size}:{size}:force_original_aspect_ratio=decrease", "-threads", "1", "-c:v", "png", "-pix_fmt", "rgba", "-f", "image2pipe", "pipe:1"]);
         using var stop = cancellation.Register(() =>
         {
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
@@ -298,7 +330,7 @@ internal sealed partial class Library
             DELETE FROM track_catalog;
             DELETE FROM tracks;
             DELETE FROM settings WHERE name IN ('music-sources', 'user-playlists', 'playlists')
-                OR name LIKE 'mount:%' OR name LIKE 'scan:%';
+                OR name LIKE 'mount:%' OR name LIKE 'scan:%' OR name LIKE 'import:%';
             """;
         command.ExecuteNonQuery();
         transaction.Commit();

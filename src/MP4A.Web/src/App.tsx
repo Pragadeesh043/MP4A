@@ -257,7 +257,10 @@ export function App({ player }: { player: Player }) {
               </motion.div>
             </AnimatePresence>
             </>}
-            {desktop?.status && <div className="desktop-status" role="status">{desktop.status}</div>}
+            {(desktop?.status || desktop?.canResumeSource) && <div className="desktop-status" role="status">
+              {desktop.status}{desktop.canResumeSource && <> <button className="load-more"
+                onClick={() => notify(player.send('resumeSource', {}))}>Resume interrupted track</button></>}
+            </div>}
           </main>
           {wide && showRail && !expanded && <QueueRail player={player} notify={notify} openTool={setTool} />}
           <Dock player={player} notify={notify} expand={expand} active={!expanded}

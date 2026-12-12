@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.0.9
+
+### Artwork
+
+- Browse loads separate 256px thumbnails and encodes directly to PNG. Now Playing keeps its higher-resolution artwork.
+- Cached covers load immediately. Visible tiles retry when playback or an offline source temporarily delays artwork. Album cards can use a cover embedded in another track from the same edition.
+
+### Library and playback
+
+- Settings shows import results and offline music sources. Retry failed files without rescanning the entire folder.
+- When a music source disconnects, MP4A preserves the track, position, and queue. Resume the interrupted track after reconnecting.
+- Edit titles, artists, album grouping, and covers inside MP4A. Edits survive rescans, can be reverted, and leave the source files untouched.
+- Signal Inspector shows timestamped playback buffer events, output route changes, and source disconnects.
+- Folder indexing keeps a single FFprobe worker.
+
 ## v1.0.8
 
 - **Faster folder indexing.** Start playing tracks while the folder is still scanning. MP4A shows progress, saves tracks in batches, and loads artwork as it comes into view. The library updates in place while you browse.

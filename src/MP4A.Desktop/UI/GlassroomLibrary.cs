@@ -11,6 +11,8 @@ public sealed partial class MainWindow
 {
     private const string MediaOrigin = "https://media.mp4a.glassroom.test/";
     private const string CoverOrigin = MediaOrigin + "cover/";
+    private const string AlbumCoverOrigin = CoverOrigin + "album/";
+    private const string BrowseCoverOrigin = CoverOrigin + "album256/";
     private LibraryQuery? webQueueScope;
     private string? webPlaylistScope;
     private Track[] webQueued = [];
@@ -72,7 +74,9 @@ public sealed partial class MainWindow
             }, libraryLifetime.Token);
         }
         var query = MakeWebQuery(search, WebText(args, "albumId"), WebText(args, "folder"));
-        if (kind == "albums" && args.TryGetProperty("discoverAlbums", out var discoverAlbums) && discoverAlbums.ValueKind == JsonValueKind.True)
+        bool discover = kind == "albums" && args.TryGetProperty("discoverAlbums", out var discoverAlbums) &&
+            discoverAlbums.ValueKind == JsonValueKind.True;
+        if (discover)
             query = new("", new SmartFilter());
         if (args.TryGetProperty("playlistCandidates", out var candidates) && candidates.ValueKind == JsonValueKind.True)
             query = new(search, new SmartFilter());
@@ -81,8 +85,9 @@ public sealed partial class MainWindow
             if (kind == "albums")
             {
                 var page = library.AlbumPage(query, offset, limit);
-                var covers = thumbnails.ReadCovers(page.Tracks.Select(item => item.Key));
-                return new { items = page.Tracks.Select(item => ToWebAlbum(item, covers.GetValueOrDefault(item.Key))).ToArray(), page.Total };
+                bool browse = !discover;
+                var covers = thumbnails.ReadCovers(page.Tracks.Select(item => CoverKey(item, browse)));
+                return new { items = page.Tracks.Select(item => ToWebAlbum(item, covers.GetValueOrDefault(CoverKey(item, browse)), browse)).ToArray(), page.Total };
             }
             if (kind != "tracks")
                 throw new InvalidOperationException("Unknown library view.");
@@ -181,22 +186,28 @@ public sealed partial class MainWindow
 
     private static string AlbumId(Track item) => EncodeWebKey(JsonSerializer.Serialize(new[] { item.AlbumGroup, item.Edition }));
     private static string WebArtwork(Track item) => CoverOrigin + EncodeWebKey(item.Key);
-    private static string? WebArtwork(Track item, StoredCover? stored) => stored is null
-        ? WebArtwork(item) : stored.Asset is { } asset ? CoverOrigin + "asset/" + asset
-        : stored.Preview is not null ? WebArtwork(item) : null;
+    private static string? WebArtwork(Track item, StoredCover? stored)
+    {
+        stored = item.LibraryCover ?? stored;
+        return stored is null ? WebArtwork(item) : stored.Asset is { } asset ? CoverOrigin + "asset/" + asset
+            : stored.Preview is not null ? WebArtwork(item) : null;
+    }
 
     private static WebTrack ToWebTrack(Track item, StoredCover? cover) =>
         new(item.Key, item.Title, item.Artist, AlbumId(item), item.Album, WebArtwork(item, cover), item.Duration,
             int.TryParse(item.Tag("track", "tracknumber").Split('/')[0], out int number) ? number : 0,
-            item.Codec, item.Rate, item.SourceRate, item.Bits, item.Channels, item.BitRate, cover?.Preview);
+            item.Codec, item.Rate, item.SourceRate, item.Bits, item.Channels, item.BitRate, (item.LibraryCover ?? cover)?.Preview);
 
-    private static WebAlbum ToWebAlbum(Track item, StoredCover? cover)
+    private static WebAlbum ToWebAlbum(Track item, StoredCover? cover, bool browse = false)
     {
         string artist = item.Tag("albumartist", "album_artist");
         var date = item.Tag("date", "year", "originaldate");
         return new(AlbumId(item), item.Album, artist.Length > 0 ? artist : item.Artist,
             date.Length >= 4 && int.TryParse(date.AsSpan(0, 4), out int year) ? year : 0,
-            item.Tag("genre"), item.Edition, WebArtwork(item, cover), item.Key, cover?.Preview);
+            item.Tag("genre"), item.Edition,
+            browse ? cover?.Asset is { } thumb ? CoverOrigin + "asset/" + thumb : BrowseCoverOrigin + EncodeWebKey(item.Key)
+                : (item.LibraryCover ?? cover)?.Asset is not null ? WebArtwork(item, cover) : AlbumCoverOrigin + EncodeWebKey(item.Key),
+            item.Key, cover?.Preview ?? item.LibraryCover?.Preview);
     }
 
     private void ConfigureWebArtwork(CoreWebView2 core)
@@ -213,11 +224,14 @@ public sealed partial class MainWindow
             const string cors = "Access-Control-Allow-Origin: https://mp4a.glassroom.test\r\n";
             bool coverRequest = uri.StartsWith(CoverOrigin, StringComparison.Ordinal);
             bool assetRequest = uri.StartsWith(CoverOrigin + "asset/", StringComparison.Ordinal);
+            bool browseRequest = uri.StartsWith(BrowseCoverOrigin, StringComparison.Ordinal);
+            bool albumRequest = browseRequest || uri.StartsWith(AlbumCoverOrigin, StringComparison.Ordinal);
             try
             {
                 IRandomAccessStream? stream = null;
                 string type = "image/png";
                 string? preview = null;
+                bool retry = coverRequest && !catalogReady;
                 if (uri.Length <= 24_000 && args.Request.Method == "GET" && catalogReady)
                 {
                     string path = uri[MediaOrigin.Length..];
@@ -234,15 +248,12 @@ public sealed partial class MainWindow
                         }
                         else
                         {
-                            string key = DecodeWebKey(coverRequest ? uri[CoverOrigin.Length..] : path);
+                            string key = DecodeWebKey(browseRequest ? uri[BrowseCoverOrigin.Length..] : albumRequest ? uri[AlbumCoverOrigin.Length..]
+                                : coverRequest ? uri[CoverOrigin.Length..] : path);
                             var item = await Task.Run(() => library.FindTrack(key), libraryLifetime.Token);
                             if (item is { Missing: false })
                             {
-                                await SourceScanner.WaitForPlaybackAsync(
-                                    () => Volatile.Read(ref playback)?.NeedsScanBackpressure == true, libraryLifetime.Token);
-                                var prepared = await PrepareCoverAsync(WithMountedPath(item));
-                                bytes = prepared.Bytes;
-                                preview = prepared.Cover?.Preview;
+                                (bytes, preview, retry) = await ReadWebCover(item, albumRequest, browseRequest);
                             }
                         }
                         type = ArtworkCache.IsWebP(bytes) ? "image/webp" : "image/png";
@@ -256,13 +267,18 @@ public sealed partial class MainWindow
                     headers += $"\r\nAccess-Control-Expose-Headers: X-Artwork-Preview\r\nX-Artwork-Preview: {preview}";
                 args.Response = stream is not null
                     ? sender.Environment.CreateWebResourceResponse(stream, 200, "OK", headers)
+                    : retry ? sender.Environment.CreateWebResourceResponse(null, 503, "Artwork temporarily unavailable", headers)
                     : sender.Environment.CreateWebResourceResponse(null, coverRequest ? 204 : 404,
                         coverRequest ? "No Content" : "Not Found", headers);
             }
             catch (Exception error) when (error is IOException or OperationCanceledException or FormatException or InvalidOperationException)
             {
                 if (ready)
-                    args.Response = sender.Environment.CreateWebResourceResponse(null, 404, "Not Found", cors + "Cache-Control: no-store");
+                {
+                    bool retry = coverRequest && error is IOException;
+                    args.Response = sender.Environment.CreateWebResourceResponse(null, retry ? 503 : 404,
+                        retry ? "Artwork temporarily unavailable" : "Not Found", cors + "Cache-Control: no-store");
+                }
             }
             catch (Exception error) { Diagnostics.Write("Serving artwork", error); }
             finally { deferral.Complete(); }

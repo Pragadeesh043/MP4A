@@ -22,6 +22,7 @@ internal sealed class AudioBuffer(int capacity, int blockBytes)
     }
 
     public int Queued => (int)(Volatile.Read(ref writeIndex) - Volatile.Read(ref readIndex));
+    public bool BelowArtworkReserve => Queued < Math.Max(2, capacity / 4);
     public bool BelowScanReserve => Queued < capacity / 2;
     public void Publish() => Volatile.Write(ref writeIndex, writeIndex + 1);
 

@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     private sealed record WebSignalPath(string Mode, bool Dsp, int? PcmRate);
     private sealed record WebStatus(string? Key, bool Playing, bool Pausing, double Volume, bool VolumeEnabled, string Status,
         int CatalogRevision, int QueueRevision, string Output, bool Shuffled, bool RepeatOne, bool Fullscreen, bool CustomCaption,
-        WebSignalPath? SignalPath, bool MediaToolsAvailable);
+        WebSignalPath? SignalPath, bool MediaToolsAvailable, bool CanResumeSource);
     private sealed record WebTrack(string Id, string Title, string Artist, string AlbumId, string Album,
         string? Artwork, double Duration, int Number, string Codec, int Rate, int SourceRate, int Bits, int Channels, long BitRate, string? ArtworkPreview);
 
@@ -289,6 +289,23 @@ public sealed partial class MainWindow
             case "saveLibrary":
                 SaveLibrarySettings(args);
                 break;
+            case "importResults":
+                return await ReadImportResults();
+            case "retryImport":
+                await RetryImport(WebText(args, "id"));
+                break;
+            case "resumeSource":
+                await ResumeSource();
+                break;
+            case "metadataPeers":
+                return await ReadMetadataPeers(WebText(args, "id"));
+            case "saveLibraryMetadata":
+                await SaveLibraryMetadata(args);
+                break;
+            case "setLibraryArtwork":
+                return await SetLibraryArtwork(WebText(args, "id"), args.GetProperty("clear").GetBoolean());
+            case "playbackHealth":
+                return playbackHealth.Reverse().ToArray();
             case "trackDetails":
                 return await ReadTrackDetails(WebText(args, "id"));
             case "rateTrack":
@@ -372,7 +389,7 @@ public sealed partial class MainWindow
         new(track?.Key, playback?.State == PlaybackState.Playing, playback?.State == PlaybackState.Playing && !playbackRequested,
             outputVolume / 100, volumeEnabled, status,
             webCatalogRevision, Volatile.Read(ref queueRevision), outputDevice?.Name ?? "", shuffleEnabled, repeatOne, AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen,
-            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable);
+            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable, CanResumeSource);
 
     private double WebPosition() => playback?.Position ?? resumePosition;
 
@@ -392,7 +409,7 @@ public sealed partial class MainWindow
             queue,
             queueIndex = current is null ? -1 : 0,
             desktop = new { state.Status, state.VolumeEnabled, state.CatalogRevision, state.QueueRevision, state.Output, state.Shuffled, state.RepeatOne, state.Fullscreen,
-                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable }
+                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable, state.CanResumeSource }
         };
     }
 

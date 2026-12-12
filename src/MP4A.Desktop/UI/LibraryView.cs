@@ -113,7 +113,9 @@ public sealed partial class MainWindow
         var cover = await Task.Run(() => thumbnails.ReadCovers([id]).GetValueOrDefault(id), libraryLifetime.Token);
         return new { item.Title, item.Artist, item.Album, item.Path, item.Format, item.FileSize, item.Codec,
             item.SourceRate, item.Bits, item.BitRate, item.Channels, item.Layout, item.Duration, item.Rating,
-            item.PlayCount, item.Analysis, item.Tags, artwork = WebArtwork(item, cover), artworkPreview = cover?.Preview };
+            item.PlayCount, item.Analysis, item.Tags, item.MetadataEdits, albumArtist = item.MetadataAlbumArtist,
+            hasLibraryArtwork = item.LibraryCover is not null, artwork = WebArtwork(item, cover),
+            artworkPreview = (item.LibraryCover ?? cover)?.Preview };
     }
 
     private async Task RateTrack(string id, int rating)

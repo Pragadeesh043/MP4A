@@ -7,6 +7,8 @@ const previews = new Map<string, string>()
 type Request = {
   urgentConsumers: number
   consumers: number
+  attempts: number
+  retryTimer?: number
   promise: Promise<string | null>
   finish: (url: string | null) => void
 }
@@ -32,36 +34,55 @@ export function cachedArtwork(source: string): string | null | undefined {
 
 export const cachedArtworkPreview = (source: string) => previews.get(source)
 
+function finish(source: string, request: Request, url: string | null) {
+  pending.delete(source)
+  request.finish(url)
+}
+
+async function fetchArtwork(source: string, request: Request) {
+  try {
+    const response = await fetch(source, { credentials: 'omit', signal: AbortSignal.timeout(15000) })
+    const missing = response.status === 204 || response.status === 404
+    if (!response.ok && !missing) throw new Error('Artwork is temporarily unavailable.')
+    const preview = response.headers.get('X-Artwork-Preview')
+    if (preview) {
+      previews.delete(source)
+      previews.set(source, preview)
+      if (previews.size > 4096) previews.delete(previews.keys().next().value!)
+    }
+    const blob = missing ? null : await response.blob()
+    const url = blob?.size ? URL.createObjectURL(blob) : null
+    const bytes = blob?.size ?? 0
+    evict(source)
+    entries.set(source, { url, bytes, expires: Date.now() + (url ? 30 * 60_000 : 30_000) })
+    retainedBytes += bytes
+    while (entries.size > entryLimit || retainedBytes > byteLimit)
+      evict(entries.keys().next().value!)
+    finish(source, request, url)
+  } catch {
+    // Release the fetch slot while playback or a disconnected source delays a cover.
+    if (request.consumers === 0) finish(source, request, null)
+    else {
+      const delay = Math.min(5000, 500 * 2 ** Math.min(request.attempts++, 4))
+      request.retryTimer = window.setTimeout(() => {
+        request.retryTimer = undefined
+        queued.set(source, request)
+        drain()
+      }, delay + Math.floor(Math.random() * 150))
+    }
+  } finally {
+    fetching--
+    drain()
+  }
+}
+
 function drain() {
   while (fetching < parallelRequests && queued.size) {
     const next = [...queued].find(([, request]) => request.urgentConsumers > 0) ?? queued.entries().next().value!
     const [source, request] = next
-    const entry = entries.get(source)
     queued.delete(source)
     fetching++
-    void fetch(source, { credentials: 'omit' }).then(async response => {
-      const missing = response.status === 204 || response.status === 404
-      if (!response.ok && !missing) throw new Error('Artwork is unavailable.')
-      const preview = response.headers.get('X-Artwork-Preview')
-      if (preview) {
-        previews.delete(source)
-        previews.set(source, preview)
-        if (previews.size > 4096) previews.delete(previews.keys().next().value!)
-      }
-      const blob = missing ? null : await response.blob()
-      const url = blob?.size ? URL.createObjectURL(blob) : null
-      const bytes = blob?.size ?? 0
-      evict(source)
-      entries.set(source, { url, bytes, expires: Date.now() + (url ? 30 * 60_000 : 30_000) })
-      retainedBytes += bytes
-      while (entries.size > entryLimit || retainedBytes > byteLimit)
-        evict(entries.keys().next().value!)
-      return url
-    }).catch(() => entry?.url ?? source).then(request.finish).finally(() => {
-      fetching--
-      pending.delete(source)
-      drain()
-    })
+    void fetchArtwork(source, request)
   }
 }
 
@@ -79,7 +100,7 @@ export function loadArtwork(source: string, urgent: boolean, signal: AbortSignal
   if (!request) {
     let finish!: Request['finish']
     const promise = new Promise<string | null>(resolve => { finish = resolve })
-    request = { urgentConsumers: 0, consumers: 0, promise, finish }
+    request = { urgentConsumers: 0, consumers: 0, attempts: 0, promise, finish }
     pending.set(source, request)
     queued.set(source, request)
   }
@@ -89,10 +110,14 @@ export function loadArtwork(source: string, urgent: boolean, signal: AbortSignal
   const cancel = () => {
     shared.consumers--
     if (urgent) shared.urgentConsumers--
-    if (shared.consumers || queued.get(source) !== shared) return
-    queued.delete(source)
-    pending.delete(source)
-    shared.finish(null)
+    if (shared.consumers) return
+    if (shared.retryTimer !== undefined) {
+      window.clearTimeout(shared.retryTimer)
+      finish(source, shared, null)
+    } else if (queued.get(source) === shared) {
+      queued.delete(source)
+      finish(source, shared, null)
+    }
   }
   signal.addEventListener('abort', cancel, { once: true })
   drain()

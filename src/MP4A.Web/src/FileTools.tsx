@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Artwork } from './Artwork'
-import type { BookletPage, TrackDetails } from './desktop'
+import type { BookletPage, MetadataEdits, TrackDetails } from './desktop'
 import { Player, timeLabel, useResource } from './player'
 
 export function FileTools({ player, id }: { player: Player; id: string }) {
@@ -19,7 +19,7 @@ export function FileTools({ player, id }: { player: Player; id: string }) {
   }
 
   return <div className="tool-form">
-    {data ? <TrackFields player={player} id={id} update={update} track={data} busy={busy} /> :
+    {data ? <TrackFields key={id} player={player} id={id} update={update} track={data} busy={busy} /> :
       <p role="status">{error ?? 'Reading track details…'}</p>}
     <div className="tool-actions">
       <button className="load-more" disabled={busy} onClick={() => update(player.bridge.request('analyzeTrack', { id, edition: false }), 'Track analysis complete.')}>Scan track</button>
@@ -55,6 +55,7 @@ function TrackFields({ player, id, update, track, busy }: {
       update(player.send('rateTrack', { id, rating: Number(event.target.value) }), 'Rating saved.')}>
       <option value={0}>Unrated</option>{[1, 2, 3, 4, 5].map(value => <option key={value}>{value}</option>)}
     </select></label>
+    <MetadataEditor player={player} id={id} track={track} busy={busy} update={update} />
     {Object.keys(track.tags).length > 0 && <details><summary>Metadata tags</summary><dl className="tool-details">
       {Object.entries(track.tags).sort(([left], [right]) => left.localeCompare(right)).map(([tag, value]) =>
         <div className="contents" key={tag}><dt>{tag}</dt><dd>{value}</dd></div>)}
@@ -94,4 +95,54 @@ function Booklet({ player, id }: { player: Player; id: string }) {
       </div>}</>}
     {imageError && <p role="alert">{imageError}</p>}
   </section>
+}
+
+type EditableTag = 'title' | 'artist' | 'album' | 'albumArtist'
+const editableTags: [EditableTag, string][] = [['title', 'Title'], ['artist', 'Artist'], ['album', 'Album'], ['albumArtist', 'Album artist']]
+
+function MetadataEditor({ player, id, track, busy, update }: {
+  player: Player; id: string; track: TrackDetails; busy: boolean
+  update: (operation: Promise<unknown>, result: string) => void
+}) {
+  const [fields, setFields] = useState<MetadataEdits>({})
+  const [peersOpen, setPeersOpen] = useState(false)
+  const [selected, setSelected] = useState<string[]>([])
+  const loadPeers = useCallback(() => peersOpen ? player.bridge.request('metadataPeers', { id }) : Promise.resolve([]),
+    [id, peersOpen, player])
+  const peers = useResource(loadPeers)
+  function save() {
+    const edits = { ...track.metadataEdits, ...fields }
+    const shared = { album: fields.album, albumArtist: fields.albumArtist }
+    update(player.send('saveLibraryMetadata', { id, edits, peers: selected, shared }), 'Library details saved.')
+  }
+  return <details className="tool-card">
+    <summary>Edit library details</summary>
+    <p>Changes are saved in MP4A’s library.</p>
+    <div className="tool-form">
+      {editableTags.map(([field, label]) => <label key={field}>{label}
+        <input maxLength={300} disabled={busy} value={fields[field] ?? track[field] ?? ''}
+          onChange={event => setFields(values => ({ ...values, [field]: event.target.value }))} />
+      </label>)}
+      <details onToggle={event => setPeersOpen(event.currentTarget.open)}>
+        <summary>Apply album changes to other tracks in this folder</summary>
+        {!peers.data?.length && <p>{peers.error ?? (peers.data ? 'No other tracks in this folder.' : 'Reading tracks…')}</p>}
+        {peers.data?.map(peer => <label key={peer.id}><input type="checkbox" checked={selected.includes(peer.id)} disabled={busy}
+          onChange={event => {
+            const checked = event.target.checked
+            setSelected(current => checked ? [...current, peer.id] : current.filter(value => value !== peer.id))
+          }} /> {peer.title}{peer.album ? ' · ' + peer.album : ''}</label>)}
+      </details>
+      <div className="tool-actions">
+        <button className="load-more" disabled={busy || !Object.keys(fields).length} onClick={save}>Save library details</button>
+        {track.metadataEdits && <button className="load-more" disabled={busy} onClick={() =>
+          update(player.send('saveLibraryMetadata', { id, edits: null }), 'Restored file tags.')}>Revert to file tags</button>}
+        <button className="load-more" disabled={busy} onClick={() => update(
+          player.bridge.request('setLibraryArtwork', { id, clear: false }).then(changed => {
+            if (!changed) throw new Error('Artwork selection canceled.')
+          }), 'Library artwork saved.')}>Choose artwork…</button>
+        {track.hasLibraryArtwork && <button className="load-more" disabled={busy} onClick={() =>
+          update(player.send('setLibraryArtwork', { id, clear: true }), 'Restored source artwork.')}>Revert artwork</button>}
+      </div>
+    </div>
+  </details>
 }

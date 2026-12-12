@@ -1,3 +1,13 @@
+export type MetadataEdits = { title?: string | null; artist?: string | null; album?: string | null; albumArtist?: string | null }
+export type ImportResult = {
+  completedAt: string; imported: number; skipped: number; failures: { file: string; reason: string }[]
+}
+export type ImportResults = {
+  scanningSourceId: string | null; importing: boolean
+  sources: { id: string; name: string; online: boolean; result: ImportResult | null }[]
+}
+export type PlaybackHealthEvent = { time: string; event: string; detail: string; position: number }
+
 export type OutputProfile = {
   route: number; volumeMode: number; memory: boolean; memoryLimitMiB: number; targetRate: number
   outputBits: number; sharper: boolean; dopConfirmed: boolean; minimumPhase: boolean; asioDriver: string | null
@@ -17,6 +27,7 @@ export type LibrarySettings = {
   folders: string[]; sources: { id: string; name: string; online: boolean }[]
 }
 export type TrackDetails = {
+  metadataEdits?: MetadataEdits | null; albumArtist?: string; hasLibraryArtwork?: boolean
   title: string; artist: string; album: string; path: string; format: string; fileSize: number
   codec: string; sourceRate: number; bits: number; bitRate: number; channels: number; layout: string
   duration: number; rating: number; playCount: number; artwork: string | null; artworkPreview?: string | null; tags: Record<string, string>

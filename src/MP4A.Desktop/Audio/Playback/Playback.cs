@@ -188,6 +188,8 @@ internal sealed class Playback : IWaveProvider, IDisposable
             FormattableString.Invariant($"Route: {route}; position: {Position:F3} s; DSP enabled: {IsProcessed && settings.Enabled}; convolution loaded: {ImpulsePath is not null}; source underruns: {sourceCount}; empty WASAPI buffers: {deviceCount}."));
     }
 #endif
+    public bool NeedsArtworkBackpressure => State == PlaybackState.Playing && Volatile.Read(ref completed) == 0 &&
+        audioBuffer is { BelowArtworkReserve: true };
     public bool NeedsScanBackpressure => State == PlaybackState.Playing && Volatile.Read(ref completed) == 0 &&
         audioBuffer is { BelowScanReserve: true };
     private bool IsRaw => route == Route.Exclusive || dop;

@@ -1,18 +1,19 @@
 import { useEffect, useState } from 'react'
-import type { Meter, SignalReport } from './desktop'
+import type { Meter, PlaybackHealthEvent, SignalReport } from './desktop'
 import { toDb as db } from './LiveTelemetry'
 import { Plot } from './Plot'
-import { Player, usePlayer, useSignal } from './player'
+import { Player, timeLabel, usePlayer, useSignal } from './player'
 
 export function SignalTools({ player }: { player: Player }) {
-  const [view, setView] = useState<'live' | 'path'>('live')
+  const [view, setView] = useState<'live' | 'path' | 'health'>('live')
   const { desktop, track } = usePlayer(player)
   return <div className="tool-form">
     <nav className="tool-actions" aria-label="Signal views">
       <button className={view === 'live' ? 'primary-action' : 'load-more'} aria-pressed={view === 'live'} onClick={() => setView('live')}>Live meters</button>
       <button className={view === 'path' ? 'primary-action' : 'load-more'} aria-pressed={view === 'path'} onClick={() => setView('path')}>Signal path</button>
+      <button className={view === 'health' ? 'primary-action' : 'load-more'} aria-pressed={view === 'health'} onClick={() => setView('health')}>Playback health</button>
     </nav>
-    {view === 'live' ? <Live key={track?.id} player={player} /> : desktop?.signalPath === null
+    {view === 'health' ? <PlaybackHealth player={player} /> : view === 'live' ? <Live key={track?.id} player={player} /> : desktop?.signalPath === null
       ? <p role="status">Play a track to inspect its signal path.</p> : <PathReport key={track?.id} player={player} />}
   </div>
 }
@@ -104,4 +105,33 @@ function PathReport({ player }: { player: Player }) {
     </section>
     {error && <p role="alert">{error}</p>}
   </>
+}
+
+function PlaybackHealth({ player }: { player: Player }) {
+  const [events, setEvents] = useState<PlaybackHealthEvent[]>([])
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    let timer = 0
+    async function refresh() {
+      try {
+        const latest = await player.bridge.request('playbackHealth', {})
+        if (active) { setEvents(latest); setError('') }
+      } catch (failure) {
+        if (active) setError((failure as Error).message)
+      }
+      if (active) timer = window.setTimeout(refresh, 1000)
+    }
+    void refresh()
+    return () => { active = false; window.clearTimeout(timer) }
+  }, [player])
+  if (error || !events.length) return <p role="status">{error || 'No playback events recorded in this session.'}</p>
+
+  return <ol className="tool-form">
+    {events.map((item, index) => <li key={item.time + index} className="tool-card">
+      <strong>{item.event}</strong>
+      <p>{item.detail}</p>
+      <p><time dateTime={item.time}>{new Date(item.time).toLocaleTimeString()}</time> · Position {timeLabel(item.position)}</p>
+    </li>)}
+  </ol>
 }

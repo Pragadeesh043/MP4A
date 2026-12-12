@@ -77,6 +77,7 @@ public sealed partial class MainWindow
         if (playback is { } session)
             SyncTrack(session);
         Stop();
+        disconnectedTrackId = null;
         resumePosition = 0;
         status = "";
     }
