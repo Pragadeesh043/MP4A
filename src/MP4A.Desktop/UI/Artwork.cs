@@ -104,7 +104,7 @@ public sealed partial class MainWindow
                         continue;
                     if (item.SourceId is null)
                         await WarmCoverAsync(item, refresh, revision);
-                    else if (item.RelativePath is { } path && mounts.TryGetValue(item.SourceId, out var root))
+                    else if (refresh && item.RelativePath is { } path && mounts.TryGetValue(item.SourceId, out var root))
                         await WarmCoverAsync(item with { Path = Path.Combine(root, path) }, refresh, revision);
                 }
                 if (offset + batchSize >= page.Total)

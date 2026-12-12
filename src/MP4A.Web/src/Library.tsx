@@ -81,8 +81,9 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   const failure = errors.entries().next().value
 
   const load = useCallback((offset: number) => {
-    if (requested.current.has(offset)) return
-    requested.current.add(offset)
+    const requests = requested.current
+    if (requests.has(offset)) return
+    requests.add(offset)
     const key = keyFor(offset)
     const cached = pageCache.get(key)
     if (cached) {
@@ -95,19 +96,21 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
       pageCache.delete(key)
       pageCache.set(key, result)
       if (pageCache.size > 64) pageCache.delete(pageCache.keys().next().value!)
-      if (!active.current) return
+      if (!active.current || requests !== requested.current) return
       setPages(previous => new Map(previous).set(offset, result.items))
       setTotal(result.total)
       if (offset === 0) setFirstPageSettled(true)
     }, (error: Error) => {
-      if (!active.current) return
+      if (!active.current || requests !== requested.current) return
       setErrors(previous => new Map(previous).set(offset, error.message))
       if (offset === 0) setFirstPageSettled(true)
     })
   }, [bridge, argsFor, keyFor, pageCache])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true
+    requested.current = new Set()
+    setErrors(new Map())
     load(0)
     return () => { active.current = false }
   }, [load])
@@ -166,7 +169,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
       {failure && <div className="catalog-message catalog-error" role="alert">{failure[1]}
         <button className="back-link ml-2" onClick={() => retry(failure[0])}>Retry</button>
       </div>}
-      {discover && <Discover bridge={bridge} folder={folder} albums={albums} recent={recent}
+      {discover && <Discover bridge={bridge} revision={revision} folder={folder} albums={albums} recent={recent}
         playlists={playlists} openPlaylist={openPlaylist}
         open={open} play={play} enqueue={enqueue} inspect={inspect} />}
       {!discover && total !== null && total > 0 && <VirtualCatalog
@@ -182,8 +185,9 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   </div>
 }
 
-function Discover({ bridge, folder, albums, recent, open, play, enqueue, inspect, playlists, openPlaylist }: {
+function Discover({ bridge, revision, folder, albums, recent, open, play, enqueue, inspect, playlists, openPlaylist }: {
   bridge: Bridge
+  revision: number
   folder: string
   albums: Album[]
   recent: Track[]
@@ -195,12 +199,12 @@ function Discover({ bridge, folder, albums, recent, open, play, enqueue, inspect
   openPlaylist: (item: Playlist) => void
 }) {
   const loadTracks = useCallback(() => bridge.request('library', { kind: 'tracks', offset: 0, limit: discoverySize,
-    ...(folder && { folder }) }), [bridge, folder])
+    ...(folder && { folder }) }), [bridge, folder, revision])
   const { data, error } = useResource(loadTracks)
   const tracks = recent.length ? recent : data?.items.filter(item => 'albumId' in item)
 
   return <>
-    <DiscoverCoverFlow bridge={bridge} open={item => open({ kind: 'album', item })} />
+    <DiscoverCoverFlow key={revision} bridge={bridge} open={item => open({ kind: 'album', item })} />
     {!!playlists.length && <section className="home-playlists" aria-label="Playlists">
       <h2>Playlists</h2>
       <div className="home-playlist-grid">{playlists.map(item =>

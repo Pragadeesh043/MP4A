@@ -1,5 +1,11 @@
 # Changelog
 
+## v1.0.8
+
+- **Faster folder indexing.** Start playing tracks while the folder is still scanning. MP4A shows progress, saves tracks in batches, and loads artwork as it comes into view. The library updates in place while you browse.
+- **Removable drives.** Indexing uses one FFprobe worker, backs off when playback needs more buffered audio, and stops when the source disconnects or the library is reset.
+- **WAV metadata fix.** Files with invalid UTF-8 in their tags now appear in the library. MP4A substitutes unreadable characters when reading tags and leaves the original audio files untouched.
+
 ## v1.0.7
 
 ### Library and playback

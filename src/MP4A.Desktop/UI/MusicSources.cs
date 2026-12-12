@@ -12,6 +12,8 @@ public sealed partial class MainWindow
     private readonly DispatcherTimer sourceTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private bool checkingMounts, reindexing;
     private Task? sourceScan;
+    private CancellationTokenSource? sourceScanCancellation;
+    private string? scanningSourceId;
 
     private async void ReindexLibrary(object sender, RoutedEventArgs args)
     {
@@ -132,6 +134,8 @@ public sealed partial class MainWindow
                 mountedSources.TryGetValue(source.Id, out var previous);
                 if (!string.Equals(root, previous, StringComparison.OrdinalIgnoreCase))
                 {
+                    if (scanningSourceId == source.Id)
+                        sourceScanCancellation?.Cancel();
                     pathsChanged = true;
                     if (watchers.Remove(source.Id, out var old))
                         old.Dispose();
@@ -154,8 +158,6 @@ public sealed partial class MainWindow
             {
                 Interlocked.Increment(ref queueRevision);
                     RefreshLibrary();
-                if (mediaToolsAvailable)
-                    _ = RunUiAction("Preparing stored artwork", () => WarmLibraryArtworkAsync());
             }
             if (!mediaToolsAvailable || reindexing || sourceScan is { IsCompleted: false })
                 return;
@@ -177,21 +179,32 @@ public sealed partial class MainWindow
 
     private async Task RunSourceScan(MusicSource source, string root)
     {
+        using var scanCancellation = CancellationTokenSource.CreateLinkedTokenSource(libraryLifetime.Token);
+        sourceScanCancellation = scanCancellation;
+        scanningSourceId = source.Id;
+        var cancellation = scanCancellation.Token;
         try
         {
+            if (resettingLibrary)
+                return;
             if (!string.Equals(library.Get<string>("mount:" + source.Id), root, StringComparison.OrdinalIgnoreCase))
             {
-                var cancellation = libraryLifetime.Token;
                 await Task.Run(() => library.RebaseSource(source.Id, root, cancellation), cancellation);
                 if (!ScanStillMounted(source, root))
                     return;
                 library.Put("mount:" + source.Id, root);
-                    RefreshLibrary();
+                RefreshLibrary();
             }
-            await ScanMusicFolder(source, root);
+            await ScanMusicFolder(source, root, cancellation);
         }
-        catch (OperationCanceledException) when (libraryLifetime.IsCancellationRequested) { }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception) when (!ScanStillMounted(source, root)) { }
         catch (Exception error) { ShowError($"Scanning {source.Name}", error); }
+        finally
+        {
+            sourceScanCancellation = null;
+            scanningSourceId = null;
+        }
     }
 
     private FileSystemWatcher Watch(string id, string root)
@@ -211,11 +224,10 @@ public sealed partial class MainWindow
         catch { watcher.Dispose(); throw; }
     }
 
-    private async Task ScanMusicFolder(MusicSource source, string root)
+    private async Task ScanMusicFolder(MusicSource source, string root, CancellationToken cancellation)
     {
         var old = new Dictionary<string, FileStamp>(
             library.Get<Dictionary<string, FileStamp>>("scan:" + source.Id) ?? [], StringComparer.OrdinalIgnoreCase);
-        var cancellation = libraryLifetime.Token;
         bool NeedsPlaybackBuffer() => Volatile.Read(ref playback)?.NeedsScanBackpressure == true;
         Task WaitForPlayback() => SourceScanner.WaitForPlaybackAsync(NeedsPlaybackBuffer, cancellation);
         var inaccessible = new List<string>();
@@ -228,25 +240,54 @@ public sealed partial class MainWindow
             !inaccessible.Any(folder => file.StartsWith(folder, StringComparison.OrdinalIgnoreCase))).ToArray();
         if (changed.Length == 0 && deleted.Length == 0)
             return;
-        status = $"Indexing {source.Name}…";
-        int failures = 0;
+        var audioFiles = changed.Where(file => !SourceScanner.IsArtwork(file.Key))
+            .OrderBy(file => !file.Key.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)).ToArray();
+        int processed = 0, failures = 0;
+        void ReportProgress()
+        {
+            status = $"Indexing {source.Name}: {processed:N0} / {audioFiles.Length:N0} files";
+            PublishWebState(force: true);
+        }
+
+        ReportProgress();
         var coverFolders = changed.Select(file => file.Key).Concat(deleted).Where(SourceScanner.IsArtwork)
             .Select(file => Path.GetDirectoryName(Path.Combine(root, file))!)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var warmed = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var file in changed.Where(file => !SourceScanner.IsArtwork(file.Key))
-            .OrderBy(file => !file.Key.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)))
+        var refreshCovers = new Dictionary<string, Track>(StringComparer.OrdinalIgnoreCase);
+        var updates = new List<Track>();
+        void PublishBatch()
+        {
+            if (updates.Count == 0)
+                return;
+            library.SaveBatch(updates);
+            if (track is { } selected && updates.LastOrDefault(item => item.Key == selected.Key) is { } updated)
+                track = updated;
+            updates.Clear();
+            RefreshLibrary();
+        }
+
+        foreach (var file in audioFiles)
         {
             await WaitForPlayback();
             if (!ScanStillMounted(source, root))
                 return;
+            string path = Path.Combine(root, file.Key);
+            Track[]? items = null;
             try
             {
-                string path = Path.Combine(root, file.Key);
-                Track[] items = path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)
-                    ? await CueSheet.ReadAsync(path) : [await Media.ProbeAsync(path)];
-                if (!ScanStillMounted(source, root))
-                    return;
+                items = path.EndsWith(".cue", StringComparison.OrdinalIgnoreCase)
+                    ? await CueSheet.ReadAsync(path, cancellation) : [await Media.ProbeAsync(path, cancellation)];
+            }
+            catch (Exception error) when (!cancellation.IsCancellationRequested)
+            {
+                failures++;
+                Diagnostics.Write("Reading track metadata during folder indexing", error);
+            }
+            cancellation.ThrowIfCancellationRequested();
+            if (!ScanStillMounted(source, root))
+                return;
+            if (items is not null)
+            {
                 var current = items.Select(item => item with
                 {
                     SourceId = source.Id, IndexFile = file.Key, RelativePath = Path.GetRelativePath(root, item.Path)
@@ -256,20 +297,23 @@ public sealed partial class MainWindow
                 {
                     var prior = indexed.FirstOrDefault(t => t.Key == item.Key) ??
                         library.LegacyTrack(item.Path, item.CueIndex);
-                    SaveTrack(prior is null ? item : item with { Rating = prior.Rating, PlayCount = prior.PlayCount });
-                    await WarmCoverAsync(item, refresh: true);
-                    warmed.Add(item.Key);
+                    updates.Add(prior is null ? item : item with { Rating = prior.Rating, PlayCount = prior.PlayCount });
+                    if (prior is not null)
+                        refreshCovers[item.Key] = item;
                 }
-                foreach (var item in indexed.Where(item => !current.Any(now => now.Key == item.Key)))
-                    SaveTrack(item with { Missing = true });
+                updates.AddRange(indexed.Where(item => !current.Any(now => now.Key == item.Key))
+                    .Select(item => item with { Missing = true }));
                 old[file.Key] = file.Value;
             }
-            catch (Exception error)
+            processed++;
+            if (processed == 1 || processed % 32 == 0)
             {
-                failures++;
-                Diagnostics.Write($"Indexing {file.Key}", error);
+                PublishBatch();
+                ReportProgress();
             }
         }
+        PublishBatch();
+        ReportProgress();
         if (!ScanStillMounted(source, root) || source.Resolve(MusicSource.MountedVolumes()) != root)
             return;
         foreach (string file in deleted.Where(file => !SourceScanner.IsArtwork(file)))
@@ -277,32 +321,42 @@ public sealed partial class MainWindow
             await WaitForPlayback();
             if (!ScanStillMounted(source, root))
                 return;
-            foreach (var item in library.IndexedFile(source.Id, file))
-                SaveTrack(item with { Missing = true });
+            updates.AddRange(library.IndexedFile(source.Id, file).Select(item => item with { Missing = true }));
+            if (updates.Count >= 32)
+                PublishBatch();
             old.Remove(file);
         }
+        PublishBatch();
         if (coverFolders.Count > 0)
         {
             var tracks = await Task.Run(() => library.Tracks().Where(item => item.SourceId == source.Id &&
                 !item.Missing && coverFolders.Contains(item.Folder)).ToArray(), cancellation);
-            foreach (var item in tracks)
-            {
-                if (!ScanStillMounted(source, root))
-                    return;
-                if (!warmed.Contains(item.Key))
-                    await WarmCoverAsync(item, refresh: true);
-            }
+            // New covers are fetched by visible UI elements. Only refresh previously cached covers.
+            var cached = thumbnails.ReadCovers(tracks.Select(item => item.Key));
+            foreach (var item in tracks.Where(item => cached.ContainsKey(item.Key)))
+                refreshCovers[item.Key] = item;
         }
         foreach (var file in changed.Where(file => SourceScanner.IsArtwork(file.Key)))
             old[file.Key] = file.Value;
-        foreach (string file in deleted.Where(SourceScanner.IsArtwork))
+        foreach (var file in deleted.Where(SourceScanner.IsArtwork))
             old.Remove(file);
+        if (!ScanStillMounted(source, root))
+            return;
         library.Put("scan:" + source.Id, old);
-        RefreshLibrary();
         status = failures == 0 ? $"{source.Name} is up to date." : $"{source.Name}: {failures} files could not be indexed. See the Soundroom log.";
+        PublishWebState(force: true);
+        foreach (var item in refreshCovers.Values)
+        {
+            await WaitForPlayback();
+            if (!ScanStillMounted(source, root))
+                return;
+            await WarmCoverAsync(item, refresh: true);
+        }
+        if (refreshCovers.Count > 0)
+            RefreshLibrary();
     }
 
-    private bool ScanStillMounted(MusicSource source, string root) => ready &&
+    private bool ScanStillMounted(MusicSource source, string root) => ready && !resettingLibrary &&
         mountedSources.TryGetValue(source.Id, out string? current) &&
         string.Equals(current, root, StringComparison.OrdinalIgnoreCase) && Directory.Exists(root);
 }

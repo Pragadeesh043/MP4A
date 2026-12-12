@@ -110,13 +110,24 @@ internal static class Media
             tags[tag.Name] = tag.Value.ToString();
     }
 
-    public static async Task<Track> ProbeAsync(string path)
+    public static async Task<Track> ProbeAsync(string path, CancellationToken cancellation = default)
     {
         using var process = Start("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a:0",
-            "-show_streams", "-show_format", "-of", "json=string_validation=fail", "-i", path);
+            "-show_streams", "-show_format", "-of", "json=string_validation=replace", "-i", path);
         var output = process.StandardOutput.ReadToEndAsync();
         var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
+        try
+        {
+            await process.WaitForExitAsync(cancellation);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            try { process.Kill(); }
+            catch (InvalidOperationException) { }
+            await process.WaitForExitAsync();
+            await Task.WhenAll(output, error);
+            throw;
+        }
         if (process.ExitCode != 0)
             throw new FFmpegFailure(process.StartInfo.FileName, process.ExitCode, await error);
         using var json = JsonDocument.Parse(await output);
@@ -308,17 +319,24 @@ internal sealed partial class Library
         return tracks;
     }
 
-    public void Save(Track track)
+    public void Save(Track track) => SaveBatch([track]);
+
+    public void SaveBatch(IReadOnlyList<Track> tracks)
     {
         using var db = Open();
         using var transaction = db.BeginTransaction();
         using var command = db.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "INSERT OR REPLACE INTO tracks VALUES ($path, $data)";
-        command.Parameters.AddWithValue("$path", track.Key);
-        command.Parameters.AddWithValue("$data", JsonSerializer.Serialize(track));
-        command.ExecuteNonQuery();
-        SaveCatalog(db, transaction, track.Key, track);
+        var path = command.Parameters.Add("$path", SqliteType.Text);
+        var data = command.Parameters.Add("$data", SqliteType.Text);
+        foreach (var track in tracks)
+        {
+            path.Value = track.Key;
+            data.Value = JsonSerializer.Serialize(track);
+            command.ExecuteNonQuery();
+            SaveCatalog(db, transaction, track.Key, track);
+        }
         transaction.Commit();
     }
 

@@ -33,6 +33,7 @@ public sealed partial class MainWindow
                 resettingLibrary = true;
                 Interlocked.Increment(ref artworkRevision);
             }
+            sourceScanCancellation?.Cancel();
             status = "Resetting the library…";
             StopFromMediaControls();
             moveRevision++;

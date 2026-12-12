@@ -238,6 +238,8 @@ public sealed partial class MainWindow
                             var item = await Task.Run(() => library.FindTrack(key), libraryLifetime.Token);
                             if (item is { Missing: false })
                             {
+                                await SourceScanner.WaitForPlaybackAsync(
+                                    () => Volatile.Read(ref playback)?.NeedsScanBackpressure == true, libraryLifetime.Token);
                                 var prepared = await PrepareCoverAsync(WithMountedPath(item));
                                 bytes = prepared.Bytes;
                                 preview = prepared.Cover?.Preview;

@@ -230,7 +230,7 @@ export function App({ player }: { player: Player }) {
               </div>
             </header>
             <AnimatePresence initial={false} mode="wait">
-              <motion.div className="route-frame" key={JSON.stringify([route, query, folder, detail?.item.id ?? '', catalogRevision ?? 0, browseScope])}
+              <motion.div className="route-frame" key={JSON.stringify([route, query, folder, detail?.item.id ?? '', browseScope])}
                 initial={{ opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.17 }}>
                 <CatalogView bridge={player.bridge} revision={catalogRevision ?? 0} route={route} query={query} folder={folder} detail={detail} open={setDetail} back={() => setDetail(null)}

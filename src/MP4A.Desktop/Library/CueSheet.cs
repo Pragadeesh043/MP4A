@@ -6,7 +6,7 @@ internal static partial class CueSheet
 {
     private sealed record Entry(string File, int Number, string Title, string Artist, double Start);
 
-    public static async Task<Track[]> ReadAsync(string path)
+    public static async Task<Track[]> ReadAsync(string path, CancellationToken cancellation = default)
     {
         string directory = Path.GetDirectoryName(path)!;
         var entries = new List<Entry>();
@@ -14,7 +14,7 @@ internal static partial class CueSheet
         string album = "", albumArtist = "", title = "", artist = "";
         int number = 0;
         bool isAudio = false;
-        foreach (string raw in await File.ReadAllLinesAsync(path))
+        foreach (string raw in await File.ReadAllLinesAsync(path, cancellation))
         {
             string line = raw.Trim();
             int split = line.IndexOf(' ');
@@ -62,7 +62,7 @@ internal static partial class CueSheet
         {
             var cue = entries[i];
             if (!sources.TryGetValue(cue.File, out var source))
-                sources[cue.File] = source = await Media.ProbeAsync(cue.File);
+                sources[cue.File] = source = await Media.ProbeAsync(cue.File, cancellation);
             double end = i + 1 < entries.Count && entries[i + 1].File.Equals(cue.File, StringComparison.OrdinalIgnoreCase)
                 ? entries[i + 1].Start : source.Duration;
             if (cue.Start >= end || end > source.Duration + .01)
