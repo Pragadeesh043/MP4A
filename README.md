@@ -4,7 +4,7 @@
 
 [**Download for Windows 11 x64**](https://github.com/Pragadeesh043/MP4A/releases/latest) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Pragadeesh043/MP4A/issues) · [Privacy policy](PRIVACY.md)
 
-![MP4A album view showing the track list, live signal, and Up Next queue](screenshots/album-browse.png)
+![Discover album carousel](Screenshots/Screenshot%202026-12-13%20090156.png)
 
 ## Features
 
@@ -49,10 +49,21 @@
 
 ## Screenshots
 
-| Live Signal | Track Info | Synchronized Lyrics |
-| --- | --- | --- |
-| ![Now Playing with waveform, spectrum, phase scope, and live meters](screenshots/now-playing-signal.png) | ![Now Playing showing track metadata and audio format details](screenshots/now-playing-track-info.png) | ![Now Playing highlighting the current lyric line](screenshots/now-playing-lyrics.png) |
-| Waveform, spectrum, and levels | Format, sample rate, and channels | Lyrics that follow playback |
+| Browse album grid | Library track list |
+| --- | --- |
+| ![Browse album grid](Screenshots/Screenshot%202026-12-13%20090545.png) | ![Library track list](Screenshots/Screenshot%202026-12-13%20090610.png) |
+
+| Playlists and import controls | Now Playing with Live Signal |
+| --- | --- |
+| ![Playlists and import controls](Screenshots/Screenshot%202026-12-13%20090819.png) | ![Now Playing with Live Signal](Screenshots/Screenshot%202026-12-13%20091001.png) |
+
+| Now Playing with synchronized lyrics | Synchronized lyrics with red album artwork |
+| --- | --- |
+| ![Now Playing with synchronized lyrics](Screenshots/Screenshot%202026-12-13%20091029.png) | ![Synchronized lyrics with red album artwork](Screenshots/Screenshot%202026-12-13%20091050.png) |
+
+| Synchronized lyrics with purple album artwork | Now Playing and the Windows taskbar widget |
+| --- | --- |
+| ![Synchronized lyrics with purple album artwork](Screenshots/Screenshot%202026-12-13%20091131.png) | ![Now Playing and the Windows taskbar widget](Screenshots/Screenshot%202026-12-13%20093715.png) |
 
 ## Installation & System Requirements
 
