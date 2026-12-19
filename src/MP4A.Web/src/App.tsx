@@ -205,7 +205,7 @@ export function App({ player }: { player: Player }) {
         </p>
         <div className="workspace" inert={expanded} aria-hidden={expanded || undefined} data-queue-rail={wide && showRail}>
           <aside className="sidebar" aria-label="Music navigation">
-            <div className="brand"><img className="brand-symbol" src="./brand.png" alt="" width="38" height="38" /><strong>MP4A</strong></div>
+            <div className="brand"><img className="brand-symbol" src="./Logo%20V2.png" alt="" width="38" height="38" /><strong>MP4A</strong></div>
             <nav>
               <button type="button" className="nav-item" title="Search" onClick={openSearch}>
                 <Search size={19} /><span>Search</span>

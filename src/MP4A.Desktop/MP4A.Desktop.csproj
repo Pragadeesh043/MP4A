@@ -4,7 +4,7 @@
     <AssemblyName>MP4A</AssemblyName>
     <Product>MP4A</Product>
     <Version>1.0.9</Version>
-    <ApplicationIcon>Assets\MP4A.ico</ApplicationIcon>
+    <ApplicationIcon>Assets\Logo V2.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -36,7 +36,7 @@
   <ItemGroup>
     <Content Include="..\MP4A.Web\dist\**\*" Link="Glassroom\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <Content Include="Assets\MP4A.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="Assets\Logo V2.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="$(FFmpegDirectory)\ffmpeg.exe;$(FFmpegDirectory)\ffprobe.exe;$(FFmpegDirectory)\*.dll;$(FFmpegDirectory)\LICENSE*;$(FFmpegDirectory)\COPYING*;$(FFmpegDirectory)\README*"
              Condition="Exists('$(FFmpegDirectory)\ffmpeg.exe') And Exists('$(FFmpegDirectory)\ffprobe.exe')"
              Link="Tools\FFmpeg\%(Filename)%(Extension)"
