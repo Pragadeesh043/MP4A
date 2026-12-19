@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased — development preview after v1.0.9
+## v1.0.10 — release candidate
 
-This section compares the development build with the v1.0.9 release source (`19db924`). The preview is for testing. GitHub release approval, signing, and the installed upgrade and rollback checks are pending.
+Changes since the v1.0.9 release source (`19db924`). Installed upgrade and rollback must pass before release.
 
 ### Library, playlists, and recovery
 
