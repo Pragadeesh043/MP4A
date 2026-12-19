@@ -85,7 +85,11 @@ export function App({ player }: { player: Player }) {
   }, [player])
 
   useEffect(() => {
-    notify(player.send('theme', { dark: true }))
+    const scheme = matchMedia('(prefers-color-scheme: dark)')
+    const updateTheme = () => notify(player.send('theme', { dark: scheme.matches }))
+    updateTheme()
+    scheme.addEventListener('change', updateTheme)
+    return () => scheme.removeEventListener('change', updateTheme)
   }, [notify, player])
 
   useEffect(() => {

@@ -90,7 +90,7 @@ public sealed partial class MainWindow : Window
         mediaToolsAvailable = Media.HasFFmpeg;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MP4A.ico"));
         InitializeCaption();
-        ApplyGlassroomTheme(dark: true);
+        ApplyGlassroomTheme(Application.Current.RequestedTheme == ApplicationTheme.Dark);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = WindowPresentation.DpiScale(WindowNative.GetWindowHandle(this));
         int Pixels(int units) => (int)Math.Round(units * scale);
@@ -591,8 +591,10 @@ public sealed partial class MainWindow : Window
                 DisplayTrack(selected);
                 await StartAsync(0);
             }
-            else if (shuffleEnabled && direction > 0 && playback is null)
-                status = "Shuffle finished. Select a track to start a new shuffle.";
+            else if (direction > 0)
+                status = shuffleEnabled && playback is null
+                    ? "Shuffle finished. Select a track to start a new shuffle."
+                    : "No playable track follows this one.";
         });
     }
 

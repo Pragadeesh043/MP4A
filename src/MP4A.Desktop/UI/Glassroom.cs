@@ -25,7 +25,7 @@ public sealed partial class MainWindow
     private sealed record WebSignalPath(string Mode, bool Dsp, int? PcmRate);
     private sealed record WebStatus(string? Key, bool Playing, bool Pausing, double Volume, bool VolumeEnabled, string Status,
         int CatalogRevision, int QueueRevision, string Output, bool Shuffled, bool RepeatOne, bool Fullscreen, bool CustomCaption,
-        WebSignalPath? SignalPath, bool MediaToolsAvailable, bool CanResumeSource);
+        WebSignalPath? SignalPath, bool MediaToolsAvailable, bool CanResumeSource, bool? CanGoNext);
     private sealed record WebTrack(string Id, string Title, string Artist, string AlbumId, string Album,
         string? Artwork, double Duration, int Number, string Codec, int Rate, int SourceRate, int Bits, int Channels, long BitRate, string? ArtworkPreview);
 
@@ -94,7 +94,7 @@ public sealed partial class MainWindow
                 if (glassroom == view)
                     GlassroomFailed(new InvalidOperationException($"WebView2 stopped ({args.ProcessFailedKind})."));
             };
-            core.WebMessageReceived += ReceiveGlassroomMessage;
+            core.WebMessageReceived += (_, message) => ReceiveGlassroomMessage(view, core, message);
             ConfigureWebArtwork(core);
             core.Navigate(GlassroomUrl);
         }
@@ -148,9 +148,11 @@ public sealed partial class MainWindow
         glassroom.Focus(FocusState.Programmatic);
     }
 
-    private async void ReceiveGlassroomMessage(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs message)
+    private async void ReceiveGlassroomMessage(
+        WebView2 view, CoreWebView2 core, CoreWebView2WebMessageReceivedEventArgs message)
     {
-        if (!ready || message.Source != GlassroomUrl || message.WebMessageAsJson.Length > 32_768)
+        if (!ready || glassroom != view ||
+            message.Source != GlassroomUrl || message.WebMessageAsJson.Length > 32_768)
             return;
         int id = 0;
         try
@@ -163,21 +165,21 @@ public sealed partial class MainWindow
             var args = request.GetProperty("args");
             string method = request.GetProperty("method").GetString() ?? "";
             object? data = await HandleGlassroomRequest(method, args);
-            if (!ready || glassroom is null)
+            if (!ready || glassroom != view)
                 return;
             if (method is "play" or "pause" or "seek" or "next" or "previous" or "volume" or "enqueue" or "remove" or "jump" or "jumpShuffle" or "selectOutput" or "saveOutput" or "createPlaylist" or "editPlaylist" or "deletePlaylist")
                 PublishWebState(force: true);
-            PostGlassroom(new { v = 1, id, ok = true, result = data });
+            PostGlassroom(new { v = 1, id, ok = true, result = data }, core);
         }
         catch (Exception error)
         {
-            if (!ready || id <= 0)
+            if (!ready || id <= 0 || glassroom != view)
                 return;
             if (error is FFmpegFailure)
                 Diagnostics.Write("Handling the player command", error);
             string detail = error is InvalidOperationException or IOException
                 ? error.Message : Diagnostics.Report("Handling the player command", error);
-            PostGlassroom(new { v = 1, id, ok = false, error = detail });
+            PostGlassroom(new { v = 1, id, ok = false, error = detail }, core);
         }
     }
 
@@ -389,7 +391,7 @@ public sealed partial class MainWindow
         new(track?.Key, playback?.State == PlaybackState.Playing, playback?.State == PlaybackState.Playing && !playbackRequested,
             outputVolume / 100, volumeEnabled, status,
             webCatalogRevision, Volatile.Read(ref queueRevision), outputDevice?.Name ?? "", shuffleEnabled, repeatOne, AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen,
-            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable, CanResumeSource);
+            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable, CanResumeSource, NextAvailability());
 
     private double WebPosition() => playback?.Position ?? resumePosition;
 
@@ -409,7 +411,7 @@ public sealed partial class MainWindow
             queue,
             queueIndex = current is null ? -1 : 0,
             desktop = new { state.Status, state.VolumeEnabled, state.CatalogRevision, state.QueueRevision, state.Output, state.Shuffled, state.RepeatOne, state.Fullscreen,
-                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable, state.CanResumeSource }
+                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable, state.CanResumeSource, state.CanGoNext }
         };
     }
 
@@ -425,9 +427,13 @@ public sealed partial class MainWindow
         PostGlassroom(new { v = 1, @event = "state", data = WebPlayback(state) });
     }
 
-    private void PostGlassroom(object value)
+    private void PostGlassroom(object value, CoreWebView2? target = null)
     {
-        try { glassroom?.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(value, WebJson)); }
+        try
+        {
+            (target ?? glassroom?.CoreWebView2)?.PostWebMessageAsJson(
+                JsonSerializer.Serialize(value, WebJson));
+        }
         catch (Exception error) { Diagnostics.Write("Sending a Glassroom message", error); }
     }
 

@@ -44,7 +44,7 @@ export type Playback = {
   queue: Track[]
   queueIndex: number
   liveSignal?: boolean
-  desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; queueRevision: number; output: string; shuffled: boolean; repeatOne?: boolean; fullscreen?: boolean; customCaption?: boolean
+  desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; queueRevision: number; output: string; shuffled: boolean; repeatOne?: boolean; fullscreen?: boolean; customCaption?: boolean; canGoNext?: boolean | null
     signalPath?: { mode: string; dsp: boolean; pcmRate?: number | null } | null; mediaToolsAvailable?: boolean; canResumeSource?: boolean }
 }
 

@@ -1,6 +1,6 @@
 import { Activity, ChevronDown, ChevronUp, Headphones, ListMusic, ListPlus, Maximize2, Pause, Play, Repeat1, Shuffle, SkipBack, SkipForward, SlidersHorizontal, Volume2, VolumeX, X } from 'lucide-react'
-import { AnimatePresence, motion } from 'motion/react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { motion } from 'motion/react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { Ambient, useAmbient } from './Ambient'
 import { Artwork } from './Artwork'
@@ -86,6 +86,7 @@ export function Dock({ player, notify, expand, active, queueVisible, toggleQueue
 function Transport({ player, notify }: { player: Player; notify: Notify }) {
   const { playing, pausing, track, queueIndex, queue, desktop } = usePlayer(player)
   const canPause = playing && !pausing
+  const canGoNext = desktop?.canGoNext ?? (queueIndex < queue.length - 1 || !!(desktop && track))
   return <div className="transport">
     <IconButton label="Previous or restart" disabled={!track} action={() => notify(player.send('previous', {}))}><SkipBack size={17} fill="currentColor" /></IconButton>
     <motion.button className="play-button" title={canPause ? 'Pause' : 'Play'} disabled={!track}
@@ -93,7 +94,7 @@ function Transport({ player, notify }: { player: Player; notify: Notify }) {
       onClick={() => notify(player.togglePlayback())}>
       {canPause ? <Pause size={18} fill="currentColor" /> : <Play size={18} fill="currentColor" />}
     </motion.button>
-    <IconButton label="Next track" disabled={queueIndex >= queue.length - 1 && !(desktop && track)} action={() => notify(player.send('next', {}))}><SkipForward size={17} fill="currentColor" /></IconButton>
+    <IconButton label="Next track" disabled={!canGoNext} action={() => notify(player.send('next', {}))}><SkipForward size={17} fill="currentColor" /></IconButton>
   </div>
 }
 
@@ -106,6 +107,7 @@ function Scrubber({ player, notify, active = true }: { player: Player; notify: N
   const dragging = useRef(false)
   const lastSecond = useRef(-1)
   const pending = useRef<Promise<null> | null>(null)
+  const [hover, setHover] = useState<{ fraction: number; seconds: number }>()
 
   const paint = useCallback((time: number) => {
     const input = range.current
@@ -155,14 +157,26 @@ function Scrubber({ player, notify, active = true }: { player: Player; notify: N
       <span className="scrubber-rail" aria-hidden="true">
         <span ref={fill} className="scrubber-fill" data-animating={active && playing} />
       </span>
+      {hover && <span className="scrubber-preview" aria-hidden="true"
+        style={{ '--seek-hover': hover.fraction * 100 + '%' } as CSSProperties}>
+        {timeLabel(hover.seconds)}
+      </span>}
       <input ref={range} className="range" type="range" aria-label="Playback position" disabled={!duration}
         min={0} max={duration || 1} step={0.05} defaultValue={position}
+        onPointerMove={event => {
+          if (!duration || event.pointerType === 'touch' || event.buttons || dragging.current) return
+          const bounds = event.currentTarget.getBoundingClientRect()
+          const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width))
+          setHover({ fraction, seconds: fraction * duration })
+        }}
+        onPointerLeave={() => setHover(undefined)}
         onChange={event => {
           const value = event.currentTarget.valueAsNumber
           if (dragging.current) paint(value)
           else commit(value)
         }}
         onPointerDown={event => {
+          setHover(undefined)
           dragging.current = true
           event.currentTarget.setPointerCapture(event.pointerId)
         }}
@@ -231,15 +245,22 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
   const panel = useRef<HTMLElement>(null)
   const queueToggle = useRef<HTMLDivElement>(null)
   const queuePanel = useRef<HTMLElement>(null)
+  const restoreQueueFocus = useRef(false)
 
-  useEffect(() => { panel.current?.focus() }, [])
-  useEffect(() => {
-    if (queueOpen) queuePanel.current?.focus()
+  useLayoutEffect(() => {
+    if (queueOpen) {
+      queuePanel.current?.focus()
+    } else if (restoreQueueFocus.current) {
+      restoreQueueFocus.current = false
+      queueToggle.current?.querySelector('button')?.focus()
+    } else {
+      panel.current?.focus()
+    }
   }, [queueOpen])
 
   const closeQueue = () => {
+    restoreQueueFocus.current = true
     setQueueOpen(false)
-    queueToggle.current?.querySelector('button')?.focus()
   }
 
   return <motion.section ref={panel} className="full-player" role="dialog" aria-modal="true" aria-label="Now Playing" tabIndex={-1}
@@ -253,11 +274,12 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
         else close()
       }
       if (event.key !== 'Tab') return
-      const nodes = [...(panel.current?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex="0"]') ?? [])]
+      const scope = queueOpen ? queuePanel.current : panel.current
+      const nodes = [...(scope?.querySelectorAll<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex="0"]') ?? [])]
         .filter(node => node.tabIndex >= 0 && !node.closest('[inert]') && node.getClientRects().length > 0)
       const first = nodes[0]
       const last = nodes.at(-1)
-      if (document.activeElement === panel.current) {
+      if (document.activeElement === scope) {
         event.preventDefault()
         const target = event.shiftKey ? last : first
         target?.focus()
@@ -265,7 +287,7 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus() }
     }}>
     <Ambient layer={ambient} player />
-    <header className="full-header">
+    <header className="full-header" inert={queueOpen}>
       <div className="full-brand"><IconButton label="Collapse Now Playing" action={close}><ChevronDown size={23} /></IconButton><strong>MP4A</strong></div>
       <span>Now Playing</span>
       <div className="tool-actions" ref={queueToggle}>
@@ -273,7 +295,7 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
         {inspect && <IconButton label="Signal inspector" action={() => openTool('Signal inspector')}><Activity size={20} /></IconButton>}
       </div>
     </header>
-    <div className="full-content">
+    <div className="full-content" inert={queueOpen}>
       <div className="full-transport">
         <motion.div className="full-art" layoutId="player-cover" transition={spring}><Artwork src={track?.artwork} preview={track?.artworkPreview} loading="eager" /></motion.div>
         <div className="full-title"><h1>{track?.title ?? 'Nothing playing'}</h1><p>{track?.artist}</p></div>
@@ -290,9 +312,7 @@ export function NowPlaying({ player, ambient, notify, close, queueOpen, setQueue
       <PlayerTabs key={track?.id} player={player} track={track} notify={notify} inspect={inspect} />
     </div>
     {queueOpen && <div className="queue-backdrop" aria-hidden="true" onClick={closeQueue} />}
-    <AnimatePresence>
-      {queueOpen && <Queue player={player} notify={notify} close={closeQueue} panel={queuePanel} />}
-    </AnimatePresence>
+    {queueOpen && <Queue player={player} notify={notify} close={closeQueue} panel={queuePanel} />}
   </motion.section>
 }
 
@@ -416,9 +436,10 @@ function Queue({ player, notify, close, panel }: {
   panel: React.RefObject<HTMLElement | null>
 }) {
   const { track, desktop } = usePlayer(player)
-  return <motion.aside ref={panel} tabIndex={-1} className="queue glass" aria-label="Playback queue"
+  return <motion.aside ref={panel} tabIndex={-1} className="queue glass"
+    role="dialog" aria-modal="true" aria-label="Playback queue"
     initial={{ x: '105%', opacity: 0 }} animate={{ x: 0, opacity: 1 }}
-    exit={{ x: '105%', opacity: 0 }} transition={spring}>
+    transition={spring}>
     <header><h2>Queue</h2><IconButton label="Close queue" action={close}><X size={20} /></IconButton></header>
     <div className="queue-scroll">
       {track && <><h3>Now playing</h3><div className="queue-current"><Artwork src={track.artwork} preview={track.artworkPreview} /><span><strong>{track.title}</strong><small>{track.artist}</small></span></div></>}
