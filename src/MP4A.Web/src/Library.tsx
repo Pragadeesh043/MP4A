@@ -58,15 +58,16 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   }, [scrollElement, savePosition])
   const requested = useRef(new Set<number>())
   const active = useRef(false)
-  const kind = detail || route === 'Library' ? 'tracks' : route === 'Playlists' ? 'playlists' : 'albums'
+  const albumTitleOnly = route === 'Library' && !detail && !!query
+  const kind = detail || (route === 'Library' && !albumTitleOnly) ? 'tracks' : route === 'Playlists' ? 'playlists' : 'albums'
   const albumId = detail?.kind === 'album' ? detail.item.id : undefined
   const albumAmbient = useAmbient(detail?.kind === 'album' ? detail.item.artwork : undefined)
   const playlistId = detail?.kind === 'playlist' ? detail.item.id : undefined
   const discover = route === 'Discover' && !query && !detail
   const argsFor = useCallback((offset: number): LibraryQuery => ({
     kind, offset, limit: discover ? discoverySize : pageSize, ...(query && { query }), ...(albumId && { albumId }),
-    ...(playlistId && { playlistId }), ...(folder && { folder }),
-  }), [kind, query, folder, albumId, playlistId, discover])
+    ...(playlistId && { playlistId }), ...(folder && { folder }), ...(albumTitleOnly && { albumTitleOnly }),
+  }), [kind, query, folder, albumId, playlistId, discover, albumTitleOnly])
   const keyFor = useCallback((offset: number) => JSON.stringify([revision, argsFor(offset)]), [revision, argsFor])
   let cached = recentPages.get(bridge)
   if (!cached) recentPages.set(bridge, cached = new Map())

@@ -51,6 +51,7 @@ export type Playback = {
 export type LibraryQuery = {
   kind: 'albums' | 'tracks' | 'playlists'
   query?: string
+  albumTitleOnly?: boolean
   albumId?: string
   playlistId?: string
   playlistCandidates?: boolean

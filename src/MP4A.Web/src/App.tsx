@@ -60,6 +60,8 @@ export function App({ player }: { player: Player }) {
   const { track, desktop, playing } = usePlayer(player)
   const ambient = useAmbient(track?.artwork)
   const catalogRevision = desktop?.catalogRevision
+  const searchLabel = route === 'Library' ? 'Search albums by name' : 'Search this view'
+  const viewQuery = route === 'Library' && detail ? '' : query
   const browseScope = route === 'Browse' ? JSON.stringify([query, folder, browseFilterRevision]) : ''
   const loadPlaylists = useCallback(() => player.bridge.request('library', { kind: 'playlists', offset: 0, limit: 60 }),
     [player, catalogRevision])
@@ -171,6 +173,12 @@ export function App({ player }: { player: Player }) {
     setRoute(next)
   }
 
+  function clearSearch() {
+    if (route === 'Library' && search) setDetail(null)
+    setSearch('')
+    setQuery('')
+  }
+
   function expand(withQueue = false) {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setQueue(withQueue)
@@ -217,23 +225,22 @@ export function App({ player }: { player: Player }) {
             <header className="toolbar">
               <div className="search">
                 <Search size={17} aria-hidden="true" />
-                <input ref={searchInput} type="search" value={search} placeholder="Search this view" aria-label="Search this view"
+                <input ref={searchInput} type="search" value={search} placeholder={searchLabel} aria-label={searchLabel}
                   onChange={event => { setDetail(null); setSearch(event.target.value) }}
                   onKeyDown={event => {
                     if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
                       event.preventDefault()
-                      setSearch('')
-                      setQuery('')
+                      clearSearch()
                     }
                   }} />
-                {search ? <IconButton label="Clear search" action={() => { setSearch(''); setQuery(''); searchInput.current?.focus() }}><X size={15} /></IconButton> : <kbd>Ctrl K</kbd>}
+                {search ? <IconButton label="Clear search" action={() => { clearSearch(); searchInput.current?.focus() }}><X size={15} /></IconButton> : <kbd>Ctrl K</kbd>}
               </div>
             </header>
             <AnimatePresence initial={false} mode="wait">
-              <motion.div className="route-frame" key={JSON.stringify([route, query, folder, detail?.item.id ?? '', browseScope])}
+              <motion.div className="route-frame" key={JSON.stringify([route, viewQuery, folder, detail?.item.id ?? '', browseScope])}
                 initial={{ opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.17 }}>
-                <CatalogView bridge={player.bridge} revision={catalogRevision ?? 0} route={route} query={query} folder={folder} detail={detail} open={setDetail} back={() => setDetail(null)}
+                <CatalogView bridge={player.bridge} revision={catalogRevision ?? 0} route={route} query={viewQuery} folder={folder} detail={detail} open={setDetail} back={() => setDetail(null)}
                   playlists={userPlaylists} openPlaylist={openPlaylist}
                   playlistTools={desktop ? {
                     create: () => setPlaylistDialog('create'),
@@ -251,7 +258,7 @@ export function App({ player }: { player: Player }) {
                   browsePosition={route === 'Browse' && !detail ? browsePosition : undefined} browseScope={browseScope}
                   recent={player.recentTracks()} playingTrackId={playing ? track?.id : undefined}
                   play={(id, albumId, playlistId) => notify(player.send('play', { id, ...(albumId && { albumId }), ...(playlistId && { playlistId }),
-                    ...(query && { query }), ...(folder && { folder }) }))}
+                    ...(viewQuery && { query: viewQuery }), ...(folder && { folder }) }))}
                   enqueue={id => notify(player.send('enqueue', { id }))}
                   inspect={desktop ? id => { setFileId(id); setTool('Track details') } : undefined} />
               </motion.div>

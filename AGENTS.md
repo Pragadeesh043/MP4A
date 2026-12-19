@@ -1,5 +1,10 @@
 # Repository Guidelines
 
+## Project Playbooks
+
+- For changes that affect what users see or how they interact with MusicPlayer, read and follow [the UI improvement playbook](docs/ui-improvement-playbook.md) before editing. This also applies when the UI change involves the desktop bridge or library.
+- For other changes, follow the repository guidelines and any playbook listed here for the affected area.
+
 ## Project Structure & Module Organization
 
 MP4A is a Windows x64 music player. Open `MP4A.slnx` for the C# WinUI desktop host in `src/MP4A.Desktop`. Its `UI` directory owns the WebView2 host and bridge, `Audio` handles decoding, DSP, and playback, and `Library` handles catalog and artwork storage. Desktop icons and bundled native dependencies live in `Assets` and `Native`.

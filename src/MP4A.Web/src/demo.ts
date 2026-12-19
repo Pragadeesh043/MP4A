@@ -9,11 +9,13 @@ const playlists = catalog.playlists.map(({ id, title, description }) => ({ id, t
 
 function library(args: LibraryQuery) {
   const query = args.query?.trim().toLowerCase() ?? ''
+  const albumTitleOnly = args.kind === 'albums' && args.albumTitleOnly
   const items = args.kind === 'albums' ? albums : args.kind === 'playlists' ? playlists
     : args.playlistId ? (catalog.playlists.find(list => list.id === args.playlistId)?.trackIds ?? []).map(id => byId.get(id)!)
       : tracks.filter(track => !args.albumId || track.albumId === args.albumId)
   const filtered = items.filter(item => (
-    'artist' in item ? [item.title, item.artist, 'album' in item ? item.album : item.genre] : [item.title, item.description]
+    albumTitleOnly ? [item.title]
+      : 'artist' in item ? [item.title, item.artist, 'album' in item ? item.album : item.genre] : [item.title, item.description]
   ).some(value => value.toLowerCase().includes(query)))
   return { items: filtered.slice(args.offset, args.offset + args.limit), total: filtered.length }
 }
