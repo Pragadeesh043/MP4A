@@ -25,8 +25,18 @@ Use four spaces and file-scoped namespaces in C#, with PascalCase types and meth
 
 ## Testing Guidelines
 
-The repository has no configured automated test suite or coverage threshold. Build the affected projects and smoke-test UI changes in the browser demo. Verify bridge, library, and playback changes in the desktop app with synthetic fixtures and an absolute `MP4A_DATA_DIRECTORY` pointing to an isolated profile. Redact paths and track names from logs.
+The repository has no configured automated test suite or coverage threshold. Build the affected projects and smoke-test UI changes in the browser demo. Verify bridge, library, and playback changes in the desktop app with synthetic fixtures and an absolute `MP4A_DATA_DIRECTORY` pointing to an isolated profile. Redact paths and track names from logs. Mark live WebView2 DPI, scroll jank, and audio-device checks as `Verify at Runtime` when inspecting source files alone.
+
+## WebView2 & Audit Guardrails
+
+- Cite exact file paths, symbols/selectors, and line numbers for UI audit findings; do not require screenshots when source files are available.
+- Keep local playback offline-safe (no external CDN dependencies) and preserve host-bridge error handling.
+- Report exact build/check commands run; do not fabricate test results.
 
 ## Commit & Pull Request Guidelines
 
 Follow recent history with short, imperative subjects such as `Fix DSP apply and add EQ curve presets`. Keep pull requests focused, explain the change and verification performed, link related issues when available, and attach screenshots for visible UI changes.
+
+## Learned Rules
+
+- (Append 1-line rules here after repeated agent mistakes.)
