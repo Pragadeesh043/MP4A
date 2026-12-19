@@ -6,7 +6,8 @@ internal sealed record PlaybackOptions(bool Memory = false, int TargetRate = 0, 
     bool Sharper = false, IReadOnlyList<Track>? Following = null, string? ImpulsePath = null,
     bool MinimumPhase = false, string? AsioDriver = null, CancellationToken Preparation = default,
     Func<Track, Track?>? NextTrack = null, int MemoryLimitMiB = RamPlaybackBudget.DefaultLimitMiB,
-    Func<bool>? CanAdvance = null, int PauseFadeMilliseconds = 400, bool CavernAtmos = false)
+    Func<bool>? CanAdvance = null, int PauseFadeMilliseconds = 400, bool CavernAtmos = false,
+    bool StrictPcm = false, bool MatrixHeadroom = false)
 {
     public string ResamplingFilter(int rate) =>
         $"aresample={rate}:resampler=swr:tsf=dblp:filter_type=kaiser:kaiser_beta=12:filter_size={(Sharper ? 256 : 128)}:phase_shift=12:exact_rational=1:cutoff={(Sharper ? "0.97" : "0.91")}";
@@ -44,6 +45,7 @@ internal sealed class AudioSource : IDisposable
     private Track? next;
     private bool canceled, prefetchExpired;
     private long total, boundary;
+    internal long DecodedFrames => total / alignment;
 
     public AudioSource(Track track, double offset, int rate, string encoding, string? resampler,
         bool memory, IReadOnlyList<Track>? queue, Route route, int bits, bool minimumPhase = false, bool sharper = false,
@@ -75,7 +77,8 @@ internal sealed class AudioSource : IDisposable
         {
             cancellation.ThrowIfCancellationRequested();
             var decoded = OpenDecoder(item, seconds);
-            if (!memory || (item.Duration - seconds) * rate * alignment > budget.Available)
+            if (!memory || !double.IsFinite(item.Duration) || item.Duration <= seconds ||
+                (item.Duration - seconds) * rate * alignment > budget.Available)
                 return decoded;
             MemoryAudioSource? cached;
             using (decoded)
@@ -231,12 +234,34 @@ internal sealed class RamPlaybackBudget(int limitMiB)
     public const int MinimumLimitMiB = 16;
     public const int MaximumLimitMiB = 1024;
     private readonly int limit = Math.Clamp(limitMiB, MinimumLimitMiB, MaximumLimitMiB) * 1024 * 1024;
+    private static readonly object Gate = new();
+    private static int aggregate;
     private int used;
-    public int Available => limit - Volatile.Read(ref used);
+    public int Available
+    {
+        get { lock (Gate) return Math.Min(limit - used, MaximumLimitMiB * 1024 * 1024 - aggregate); }
+    }
 
     // AudioSource preloads only one track at a time. Playback can release the current track concurrently.
-    public void Reserve(int bytes) => Interlocked.Add(ref used, bytes);
-    public void Release(int bytes) => Interlocked.Add(ref used, -bytes);
+    public bool TryReserve(int bytes)
+    {
+        lock (Gate)
+        {
+            if (bytes > Available) return false;
+            used += bytes;
+            aggregate += bytes;
+            return true;
+        }
+    }
+
+    public void Release(int bytes)
+    {
+        lock (Gate)
+        {
+            used -= bytes;
+            aggregate -= bytes;
+        }
+    }
 }
 
 internal sealed class MemoryAudioSource(List<byte[]> chunks, int length, int chunkSize,
@@ -251,36 +276,47 @@ internal sealed class MemoryAudioSource(List<byte[]> chunks, int length, int chu
         int chunkSize = 64 * 1024 / alignment * alignment;
         int limit = budget.Available / alignment * alignment;
         var blocks = new List<byte[]>();
-        int total = 0;
-        while (total < limit)
+        int reserved = 0;
+        try { return Load(); }
+        finally { budget.Release(reserved); }
+
+        MemoryAudioSource? Load()
         {
-            cancellation.ThrowIfCancellationRequested();
-            var chunk = GC.AllocateUninitializedArray<byte>(Math.Min(chunkSize, limit - total), pinned: true);
-            int filled = 0;
-            while (filled < chunk.Length)
+            int total = 0;
+            while (total < limit)
             {
                 cancellation.ThrowIfCancellationRequested();
-                int count = input.Read(chunk.AsSpan(filled));
-                if (count == 0)
+                int size = Math.Min(chunkSize, limit - total);
+                if (!budget.TryReserve(size))
+                    return null;
+                reserved += size;
+                var chunk = GC.AllocateUninitializedArray<byte>(size, pinned: true);
+                int filled = 0;
+                while (filled < chunk.Length)
                 {
-                    if (filled > 0)
-                        blocks.Add(chunk);
-                    return Finish(total + filled, total + (filled > 0 ? chunk.Length : 0));
+                    cancellation.ThrowIfCancellationRequested();
+                    int count = input.Read(chunk.AsSpan(filled));
+                    if (count == 0)
+                    {
+                        if (filled > 0)
+                            blocks.Add(chunk);
+                        return Finish(total + filled, total + (filled > 0 ? chunk.Length : 0));
+                    }
+                    filled += count;
                 }
-                filled += count;
+                blocks.Add(chunk);
+                total += filled;
             }
-            blocks.Add(chunk);
-            total += filled;
+            cancellation.ThrowIfCancellationRequested();
+            Span<byte> overflow = stackalloc byte[alignment];
+            return input.Read(overflow) == 0 ? Finish(total, total) : null;
         }
-        cancellation.ThrowIfCancellationRequested();
-        Span<byte> overflow = stackalloc byte[alignment];
-        return input.Read(overflow) == 0 ? Finish(total, total) : null;
 
         MemoryAudioSource Finish(int bytes, int allocated)
         {
             cancellation.ThrowIfCancellationRequested();
             var cached = new MemoryAudioSource(blocks, bytes, chunkSize, budget, allocated);
-            budget.Reserve(allocated);
+            reserved -= allocated;
             return cached;
         }
     }

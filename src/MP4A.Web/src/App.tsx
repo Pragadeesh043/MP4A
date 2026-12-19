@@ -240,7 +240,7 @@ export function App({ player }: { player: Player }) {
                     import: () => notify(player.bridge.request('importPlaylist', {}).then(result => {
                       if (result) {
                         openPlaylist(result.playlist)
-                        if (result.skipped) setError(`Skipped ${result.skipped} unavailable or unsupported entries.`)
+                        if (result.skipped) setError(`Skipped ${result.skipped} entries.${result.remote ? ' Network paths skipped: ' + result.remote : ''}`)
                       }
                     })),
                     add: item => setPlaylistDialog(item),

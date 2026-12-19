@@ -134,7 +134,7 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
     public double? LimiterReductionDb => limiting ? limiter.GainReductionDb : null;
 
     public void Apply(double[] samples, int frames, DspSettings settings, double volume, double normalizationDb,
-        bool protectCavernPeaks = false)
+        bool protectCavernPeaks = false, List<(Track Track, long Frame)>? transitions = null, long firstFrame = 0)
     {
         if (!ReferenceEquals(active, settings))
         {
@@ -144,12 +144,20 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             active = settings;
             fadeRemaining = previous is null ? 0 : fadeFrames;
         }
+        int nextTransition = 0;
         double targetVolume = volume * Math.Pow(10, normalizationDb / 20);
         bool fadingFromProtectedPreset = fadeRemaining > 0 && previous is { Enabled: true, PresetPeakProtection: true };
         if (smoothedVolume < 0)
             smoothedVolume = targetVolume;
         for (int i = 0; i < frames * 2; i += 2)
         {
+            // Change the smoother target on the first frame of the new track.
+            while (settings.Enabled && transitions is not null && nextTransition < transitions.Count &&
+                transitions[nextTransition].Frame <= firstFrame + i / 2)
+            {
+                double gain = settings.NormalizationGain(transitions[nextTransition++].Track);
+                targetVolume = volume * Math.Pow(10, gain / 20);
+            }
             (double l, double r) = filters!.Apply(samples[i], samples[i + 1]);
             if (fadeRemaining > 0 && oldFilters is not null)
             {

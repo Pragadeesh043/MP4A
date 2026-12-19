@@ -70,7 +70,7 @@ export type Commands = {
   resetLibrary: { args: Record<string, never>; result: null }
   taskbarWidget: { args: Record<string, never>; result: boolean }
   toggleTaskbarWidget: { args: Record<string, never>; result: boolean }
-  importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number } | null }
+  importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number; remote?: number } | null }
   exportPlaylist: { args: { id: string }; result: null }
   appInfo: { args: Record<string, never>; result: { version: string | null; cavernAvailable?: boolean } }
   openRepository: { args: { page: 'repository' | 'releases' | 'issues' | 'cavern' | 'cavernLicense' }; result: null }

@@ -102,7 +102,7 @@ internal static partial class FileAnalysis
         }
         args.AddRange(["-vn", "-f", "null", "NUL"]);
         using var proc = Media.Start("ffmpeg", args.ToArray());
-        var error = proc.StandardError.ReadToEndAsync();
+        var error = MediaLimits.CaptureAsync(proc.StandardError);
         await proc.WaitForExitAsync();
         string result = await error;
         if (proc.ExitCode != 0)

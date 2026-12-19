@@ -1,0 +1,7 @@
+# Defensive input handling
+
+R3 (P1) concerns resource exhaustion. Library/Library.cs:150–170 collects whole FFprobe JSON and stderr before JSON parsing. Audio/Decoding/PcmDecoder.cs:33–44 retains stderr until exit. CavernSource.cs:126–144 validates packet size only after reading a line. Library/PlaylistFiles.cs:11 and Library/CueSheet.cs:17 materialize entire inputs. A file size limit on music itself would interfere with intended large-file support. Bound auxiliary data independently, drain both pipes and cancel cleanly on overrun.
+
+Process launching uses ArgumentList and UseShellExecute=false (Library/Library.cs:122–128). FFmpeg protocol restrictions allow file and pipe. Library/PlaylistFiles.cs:31–35 accepts fully qualified paths, file URIs and relative paths. These can designate locations outside the playlist folder. R13 addresses trust and offline behavior. UI/Glassroom.cs:86–103 restricts navigation and new windows.
+
+ASIO validates size and format before native transfer (Audio/Playback/AsioDsdOut.cs:50–103). DSD file positions use long (Audio/Decoding/DsdReader.cs:11–61). Impulse allocation is bounded (Audio/Dsp/Convolution.cs:7–25). Exhaustive integer safety, native memory safety, malformed ds64 handling, library CVE status and external component XML handling **Not verified**. No production ADM XML parser identified. If introduced, prohibit external entity resolution and enforce length, depth and reference limits. No confirmed memory corruption or malicious execution observed.

@@ -66,17 +66,22 @@ internal sealed class Playback : IWaveProvider, IDisposable
     private readonly TaskCompletionSource primed = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Exception? decoderFailure;
     private int completed, stopping, underruns;
+    private long missingFrames;
     private Signal? producedSignal;
     private readonly double offset;
     private readonly int rate;
     private IWavePlayer? output;
     private readonly int pauseFadeMilliseconds;
+    private readonly bool strictPcm, matrixHeadroom;
+    private readonly List<(Track Track, long Frame)> localTransitions = [];
 
     public Playback(Track track, OutputDevice device, Route route, double offset,
         DspSettings settings, float volume, PlaybackOptions? options = null)
     {
         options ??= new();
         pauseFadeMilliseconds = options.PauseFadeMilliseconds;
+        strictPcm = route == Route.Exclusive && options.StrictPcm;
+        matrixHeadroom = options.MatrixHeadroom;
         this.route = route;
         canAdvance = options.CanAdvance;
         controls = new(settings, volume);
@@ -169,7 +174,9 @@ internal sealed class Playback : IWaveProvider, IDisposable
             return Math.Max(0, (double)(mediaFrames - boundary) / rate + (boundary == 0 ? offset : 0));
         }
     }
+    internal long MissingFrames => Interlocked.Read(ref missingFrames);
     public int Underruns => Volatile.Read(ref underruns);
+    internal int StartupEmptyBuffers => output is PcmWasapiOut pcm ? pcm.StartupEmptyBuffers : 0;
     internal int EmptyDeviceBuffers => output is PcmWasapiOut pcm ? pcm.EmptyDeviceBuffers : 0;
 
 #if MP4A_DEV
@@ -185,7 +192,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
         reportedBufferEvents |= events;
         var settings = ReadProcessing(out _, out _).Controls.Dsp;
         Diagnostics.Write("Playback buffer event",
-            FormattableString.Invariant($"Route: {route}; position: {Position:F3} s; DSP enabled: {IsProcessed && settings.Enabled}; convolution loaded: {ImpulsePath is not null}; source underruns: {sourceCount}; empty WASAPI buffers: {deviceCount}."));
+            FormattableString.Invariant($"Route: {route}; position: {Position:F3} s; DSP enabled: {IsProcessed && settings.Enabled}; convolution loaded: {ImpulsePath is not null}; source underruns: {sourceCount}; unfilled frames: {Interlocked.Read(ref missingFrames)}; empty WASAPI buffers: {deviceCount}."));
     }
 #endif
     public bool NeedsArtworkBackpressure => State == PlaybackState.Playing && Volatile.Read(ref completed) == 0 &&
@@ -249,7 +256,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
         }
         if (!dop)
         {
-            output = new PcmWasapiOut(device.Id, exclusive, OutputBits, pauseFadeMilliseconds);
+            output = new PcmWasapiOut(device.Id, exclusive, OutputBits, pauseFadeMilliseconds, strictPcm);
             output.PlaybackStopped += OutputStopped;
             output.Init(this);
             StartProducer();
@@ -445,6 +452,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
                         continue;
                     break;
                 }
+                Interlocked.Add(ref missingFrames, (count - written) / WaveFormat.BlockAlign);
                 Interlocked.Increment(ref underruns);
                 if (IsRaw)
                     break;
@@ -496,6 +504,10 @@ internal sealed class Playback : IWaveProvider, IDisposable
     {
         int prefetchWaitMs = audioBuffer is not { } queue ? -1 : State != PlaybackState.Playing ? 500 :
             (int)Math.Clamp((long)queue.Queued * Block * 1000 / rate - 100, 0, 125);
+        var firstTrack = decoder.Current;
+        long firstFrame = decoder.DecodedFrames;
+        transitions ??= localTransitions;
+        transitions.Clear();
         int read = binauralTailRemaining < 0 ? decoder.Read(input, transitions, prefetchWaitMs) : 0;
         int sourceFrames = read / (IsRaw ? WaveFormat.BlockAlign : sizeof(double) * SourceChannels.Length);
         int frames = binaural is null ? sourceFrames : BinauralOutputFrames(sourceFrames);
@@ -514,22 +526,29 @@ internal sealed class Playback : IWaveProvider, IDisposable
             bufferedOffset = 0;
             return remaining != 0;
         }
-        Array.Clear(source);
-        if (IsRaw)
+        bool analyze = Volatile.Read(ref analysisEnabled) != 0;
+        if (!IsRaw || analyze)
+            Array.Clear(source);
+        if (IsRaw && analyze)
         {
             int bytes = WaveFormat.BitsPerSample / 8;
             for (int i = 0; i < frames * SourceChannels.Length; i++)
                 source[i] = Quantizer.Decode(input.AsSpan(i * bytes, bytes));
             Array.Copy(source, rendered, source.Length);
         }
-        else
+        else if (!IsRaw)
             Buffer.BlockCopy(input, 0, source, 0, sourceFrames * SourceChannels.Length * sizeof(double));
         if (binaural is not null)
             binaural.Render(source, rendered);
         else if (!IsRaw)
             Mix(frames);
         if (IsProcessed)
-            dsp.Apply(rendered, frames, currentSettings, current.DigitalVolume, normalizationDb, protectCavernPeaks: IsCavernLive);
+        {
+            double initialGain = transitions.Count > 0 && currentSettings.Enabled
+                ? currentSettings.NormalizationGain(firstTrack) : normalizationDb;
+            dsp.Apply(rendered, frames, currentSettings, current.DigitalVolume, initialGain,
+                protectCavernPeaks: IsCavernLive, transitions: transitions, firstFrame: firstFrame);
+        }
         if (!IsRaw)
         {
             int count = frames * OutputChannels.Length;
@@ -548,7 +567,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
 
         remaining = frames * WaveFormat.BlockAlign;
         bufferedOffset = 0;
-        if (Volatile.Read(ref analysisEnabled) == 0)
+        if (!analyze)
         {
             if (live is not null)
             {
@@ -617,18 +636,30 @@ internal sealed class Playback : IWaveProvider, IDisposable
                         rendered[i * outputs + mapping[channel]] = source[i * inputs + channel];
             return;
         }
-        float normalization = inputs > 2 ? .5f : 1;
+        double normalization = inputs > 2 ? .5 : 1;
+        if (matrixHeadroom && inputs > 2)
+        {
+            double leftSum = 0, rightSum = 0;
+            foreach (string channel in SourceChannels)
+            {
+                var weights = Weights(channel);
+                leftSum += weights.Left;
+                rightSum += weights.Right;
+            }
+            normalization = 1 / Math.Max(2, Math.Max(leftSum, rightSum));
+        }
+        (float Left, float Right) Weights(string name) => name switch
+        {
+            "FL" => (1f, 0f), "FR" => (0f, 1f),
+            "SL" or "BL" => (.7071f, 0f), "SR" or "BR" => (0f, .7071f),
+            "LFE" => (.35f, .35f), "FC" when inputs == 1 => (1f, 1f),
+            _ => (.7071f, .7071f)
+        };
         for (int i = 0; i < frames; i++)
         {
             for (int channel = 0; channel < inputs; channel++)
             {
-                var (left, right) = SourceChannels[channel] switch
-                {
-                    "FL" => (1f, 0f), "FR" => (0f, 1f),
-                    "SL" or "BL" => (.7071f, 0f), "SR" or "BR" => (0f, .7071f),
-                    "LFE" => (.35f, .35f), "FC" when inputs == 1 => (1f, 1f),
-                    _ => (.7071f, .7071f)
-                };
+                var (left, right) = Weights(SourceChannels[channel]);
                 double sample = source[i * inputs + channel] * normalization;
                 rendered[i * 2] += left * sample;
                 rendered[i * 2 + 1] += right * sample;

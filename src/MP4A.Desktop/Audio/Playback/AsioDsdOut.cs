@@ -13,7 +13,10 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
     private AsioSampleType[] formats = [];
     private int frames, draining, stopScheduled;
     private volatile PlaybackState state;
-    private bool disposed;
+    private volatile bool disposed;
+    private Exception? completionError;
+    private SendOrPostCallback? finishOnContext;
+    private WaitCallback? finishOnPool;
     public event EventHandler<StoppedEventArgs>? PlaybackStopped;
     public PlaybackState PlaybackState => state;
     public WaveFormat OutputWaveFormat => provider?.WaveFormat ?? throw new InvalidOperationException("The driver is not initialized.");
@@ -32,6 +35,8 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         callbackContext = SynchronizationContext.Current;
+        finishOnContext = Finish;
+        finishOnPool = Finish;
         var device = AsioDriver.GetAsioDriverByName(name);
         try
         {
@@ -82,12 +87,41 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
 
     private void Fill(IntPtr[] inputs, IntPtr[] outputs)
     {
-        if (provider is null || outputs.Length < formats.Length)
+        if (disposed || provider is null)
             return;
-        Exception? error = null;
-        int count = 0;
-        try { if (state == PlaybackState.Playing && draining == 0) count = provider.Read(packets, 0, packets.Length); }
-        catch (Exception failure) { error = failure; }
+        try
+        {
+            if (outputs.Length < formats.Length)
+                throw new IOException("ASIO supplied too few DSD outputs.");
+            for (int i = 0; i < formats.Length; i++)
+                if (outputs[i] == IntPtr.Zero)
+                    throw new IOException("ASIO supplied an empty DSD buffer.");
+            int count = state == PlaybackState.Playing && draining == 0
+                ? provider.Read(packets, 0, packets.Length) : 0;
+            if ((uint)count > packets.Length || count % (3 * formats.Length) != 0)
+                throw new IOException("Incomplete ASIO DSD packet.");
+            CopyChannels(outputs, count);
+            if (count < packets.Length && state == PlaybackState.Playing && ++draining >= 3)
+                ScheduleFinish(null);
+        }
+        catch (Exception failure)
+        {
+            try
+            {
+                for (int i = 0; i < Math.Min(outputs.Length, formats.Length); i++)
+                {
+                    if (outputs[i] == IntPtr.Zero) continue;
+                    scratch.AsSpan().Fill(formats[i] == AsioSampleType.DSDInt8LSB1 ? (byte)0x96 : (byte)0x69);
+                    Marshal.Copy(scratch, 0, outputs[i], scratch.Length);
+                }
+            }
+            catch (Exception) { /* Preserve the original callback failure. */ }
+            ScheduleFinish(failure);
+        }
+    }
+
+    private void CopyChannels(IntPtr[] outputs, int count)
+    {
         int valid = count / (3 * formats.Length);
         for (int channel = 0; channel < formats.Length; channel++)
         {
@@ -101,22 +135,27 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
             }
             Marshal.Copy(scratch, 0, outputs[channel], scratch.Length);
         }
-        if (count < packets.Length && state == PlaybackState.Playing && (++draining >= 3 || error is not null) &&
-            Interlocked.Exchange(ref stopScheduled, 1) == 0)
+    }
+
+    private void ScheduleFinish(Exception? failure)
+    {
+        if (Interlocked.Exchange(ref stopScheduled, 1) != 0)
+            return;
+        completionError = failure;
+        if (callbackContext is not null)
         {
-            void Finish(object? _)
-            {
-                if (disposed)
-                    return;
-                try { StopDriver(); }
-                catch (Exception stopError) { error ??= stopError; }
-                PlaybackStopped?.Invoke(this, new StoppedEventArgs(error));
-            }
-            if (callbackContext is not null)
-                callbackContext.Post(Finish, null);
-            else
-                ThreadPool.QueueUserWorkItem(Finish);
+            try { callbackContext.Post(finishOnContext!, null); return; }
+            catch (Exception error) { completionError ??= error; }
         }
+        ThreadPool.QueueUserWorkItem(finishOnPool!);
+    }
+
+    private void Finish(object? unused)
+    {
+        if (disposed) return;
+        try { StopDriver(); }
+        catch (Exception error) { completionError ??= error; }
+        PlaybackStopped?.Invoke(this, new StoppedEventArgs(completionError));
     }
 
     public void Play()

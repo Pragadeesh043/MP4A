@@ -29,6 +29,10 @@ if (!($demuxers -match '^\s*D\s+mov(?:[,\s]|$)')) {
 }
 
 if ($WriteBuildInfo) {
+    $decoders | Set-Content -LiteralPath (Join-Path $folder 'ffmpeg-decoders.txt') -Encoding utf8
+    Get-ChildItem -LiteralPath $folder -File | Where-Object Extension -In '.exe','.dll' |
+        Sort-Object Name | ForEach-Object { "$( (Get-FileHash -LiteralPath $_.FullName).Hash )  $($_.Name)" } |
+        Set-Content -LiteralPath (Join-Path $folder 'SHA256SUMS.txt') -Encoding utf8
     foreach ($tool in 'ffmpeg', 'ffprobe') {
         $versions[$tool] | Set-Content -LiteralPath (Join-Path $folder "$tool-build.txt") -Encoding utf8
     }

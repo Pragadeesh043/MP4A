@@ -5,7 +5,7 @@ using NAudio.Wave;
 
 namespace Soundroom;
 
-internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBits, int pauseFadeMilliseconds) : IWavePlayer
+internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBits, int pauseFadeMilliseconds, bool strict = false) : IWavePlayer
 {
     private const int PollMilliseconds = 5;
     private const long BufferDuration = 1_000_000; // 100 ms in WASAPI reference time.
@@ -21,7 +21,11 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
     private readonly TaskCompletionSource initialized = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Thread? worker;
     private Playback? source;
-    private TaskCompletionSource? play, pause;
+    private TaskCompletionSource? play, pause, pending;
+    private Task lastRequest = Task.CompletedTask;
+    private bool wantPlay;
+    private int startupEmptyBuffers;
+    internal int StartupEmptyBuffers => Volatile.Read(ref startupEmptyBuffers);
     private volatile PlaybackState state;
     private bool closing, finished;
     private int emptyDeviceBuffers;
@@ -56,34 +60,25 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
         }
     }
 
-    public Task PlayAsync()
+    public Task PlayAsync() => Request(true);
+    public Task PauseAsync() => Request(false);
+
+    // Never wait for a driver call on the caller's thread. Coalesce repeated requests
+    // and let the render thread apply the latest intent at its next packet boundary.
+    private Task Request(bool start)
     {
         lock (gate)
         {
             if (closing || finished)
                 return Task.CompletedTask;
-            if (state == PlaybackState.Playing)
-            {
-                Complete(ref pause);
-                wake.Set();
-                return Task.CompletedTask;
-            }
-            play ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (wantPlay == start && !lastRequest.IsCompleted)
+                return lastRequest;
+            Complete(ref pending);
+            wantPlay = start;
+            pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lastRequest = pending.Task;
             wake.Set();
-            return play.Task;
-        }
-    }
-
-    public Task PauseAsync()
-    {
-        lock (gate)
-        {
-            Complete(ref play);
-            if (state != PlaybackState.Playing || closing || finished)
-                return Task.CompletedTask;
-            pause ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
-            wake.Set();
-            return pause.Task;
+            return lastRequest;
         }
     }
 
@@ -133,7 +128,7 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
             double phase = 0, riseStep = startupStep;
             int silentTail = 0;
             bool started = false, ending = false;
-            long drainStarted = 0;
+            long drainStarted = 0, startedAt = 0;
             initialized.TrySetResult();
 
             try
@@ -145,66 +140,86 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
                     {
                         if (closing)
                             break;
-                        if (!started)
+                        if (pending is not null)
                         {
-                            wait = play is null ? Timeout.Infinite : PollMilliseconds;
-                            if (play is not null && source!.CanPrimePcm(capacity))
+                            Complete(ref play);
+                            Complete(ref pause);
+                            if (wantPlay == started)
+                                Complete(ref pending);
+                            else if (wantPlay)
+                                play = pending;
+                            else
+                                pause = pending;
+                            pending = null;
+                        }
+                    }
+                    if (!started)
+                    {
+                        wait = play is null ? Timeout.Infinite : PollMilliseconds;
+                        if (play is not null && source!.CanPrimePcm(capacity))
+                        {
+                            phase = strict ? 1 : 0;
+                            riseStep = state == PlaybackState.Paused ? pauseStep : startupStep;
+                            if (Fill(capacity, fadingOut: false) == 0)
+                                break;
+                            client.Start();
+                            startedAt = Stopwatch.GetTimestamp();
+                            started = true;
+                            state = PlaybackState.Playing;
+                            Complete(ref play);
+                        }
+                    }
+                    else
+                    {
+                        wait = PollMilliseconds;
+                        int padding = client.CurrentPadding;
+                        int available = capacity - padding;
+                        if (strict && pause is not null && !ending && drainStarted == 0)
+                            drainStarted = Stopwatch.GetTimestamp();
+                        if (ending || (pause is not null && (strict || phase == 0)))
+                        {
+                            // Once padding contains only silence, discarding it cannot skip media.
+                            if (padding <= silentTail)
                             {
-                                phase = 0;
-                                riseStep = state == PlaybackState.Paused ? pauseStep : startupStep;
-                                if (Fill(capacity, fadingOut: false) == 0)
+                                client.Stop();
+                                started = false;
+                                client.Reset();
+                                if (ending)
                                     break;
-                                client.Start();
-                                started = true;
-                                state = PlaybackState.Playing;
-                                Complete(ref play);
+                                state = PlaybackState.Paused;
+                                silentTail = 0;
+                                drainStarted = 0;
+                                Complete(ref pause);
+                                if (play is not null)
+                                    wait = 0;
+                            }
+                            else
+                            {
+                                if (Stopwatch.GetElapsedTime(drainStarted) > TimeSpan.FromSeconds(2))
+                                    throw new IOException("The audio device did not drain its PCM buffer.");
+                                int silence = Math.Min(available, tailFrames - silentTail);
+                                if (silence > 0)
+                                {
+                                    renderer.GetBuffer(silence);
+                                    renderer.ReleaseBuffer(silence, AudioClientBufferFlags.Silent);
+                                    silentTail += silence;
+                                }
                             }
                         }
-                        else
+                        else if (available > 0)
                         {
-                            wait = PollMilliseconds;
-                            int padding = client.CurrentPadding;
-                            int available = capacity - padding;
-                            if (ending || (pause is not null && phase == 0))
+                            if (padding == 0 && pause is null)
                             {
-                                // Once padding contains only silence, discarding it cannot skip media.
-                                if (padding <= silentTail)
-                                {
-                                    client.Stop();
-                                    started = false;
-                                    client.Reset();
-                                    if (ending)
-                                        break;
-                                    state = PlaybackState.Paused;
-                                    silentTail = 0;
-                                    drainStarted = 0;
-                                    Complete(ref pause);
-                                    if (play is not null)
-                                        wait = 0;
-                                }
-                                else
-                                {
-                                    if (Stopwatch.GetElapsedTime(drainStarted) > TimeSpan.FromSeconds(2))
-                                        throw new IOException("The audio device did not drain its PCM buffer.");
-                                    int silence = Math.Min(available, tailFrames - silentTail);
-                                    if (silence > 0)
-                                    {
-                                        renderer.GetBuffer(silence);
-                                        renderer.ReleaseBuffer(silence, AudioClientBufferFlags.Silent);
-                                        silentTail += silence;
-                                    }
-                                }
+                                Interlocked.Increment(ref emptyDeviceBuffers);
+                                if (Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds < 100)
+                                    Interlocked.Increment(ref startupEmptyBuffers);
                             }
-                            else if (available > 0)
-                            {
-                                if (padding == 0 && pause is null)
-                                    Interlocked.Increment(ref emptyDeviceBuffers);
-                                // A canceled pause can still have silence queued ahead of the next packet.
-                                silentTail = 0;
-                                bool fadingOut = pause is not null;
-                                int frames = fadingOut ? Math.Min(available, (int)Math.Ceiling(phase / pauseStep)) : available;
-                                Fill(frames, fadingOut);
-                            }
+                            // A canceled pause can still have silence queued ahead of the next packet.
+                            silentTail = 0;
+                            drainStarted = 0;
+                            bool fadingOut = pause is not null;
+                            int frames = fadingOut ? Math.Min(available, (int)Math.Ceiling(phase / pauseStep)) : available;
+                            Fill(frames, fadingOut);
                         }
                     }
                     wake.WaitOne(wait);
@@ -244,6 +259,7 @@ internal sealed class PcmWasapiOut(string deviceId, bool exclusive, int validBit
             lock (gate)
             {
                 finished = true;
+                Complete(ref pending);
                 state = PlaybackState.Stopped;
                 notify = !closing && initialized.Task.IsCompletedSuccessfully;
                 if (failure is not null)

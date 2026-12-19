@@ -11,7 +11,7 @@ export type PlaybackHealthEvent = { time: string; event: string; detail: string;
 export type OutputProfile = {
   route: number; volumeMode: number; memory: boolean; memoryLimitMiB: number; targetRate: number
   outputBits: number; sharper: boolean; dopConfirmed: boolean; minimumPhase: boolean; asioDriver: string | null
-  pauseFadeMilliseconds: number; cavernAtmos?: boolean
+  pauseFadeMilliseconds: number; cavernAtmos?: boolean; strictPcm?: boolean; matrixHeadroom?: boolean
 }
 export type OutputConfiguration = {
   devices: { id: string; name: string; rate: number; channels: number; hardwareVolume: boolean }[]

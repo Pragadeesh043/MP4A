@@ -19,6 +19,7 @@
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <InternalsVisibleTo Include="MP4A.Regression" Condition="'$(MP4ADevBuild)' == 'true'" />
   </ItemGroup>
   <PropertyGroup Condition="'$(CavernDirectory)' != ''">
     <DefineConstants>$(DefineConstants);CAVERN</DefineConstants>

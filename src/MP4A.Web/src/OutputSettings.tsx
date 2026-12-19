@@ -87,8 +87,16 @@ export function OutputSettings({ player }: { player: Player }) {
             <option value={0}>Linear</option><option value={1}>Minimum</option>
           </select></label>
           <label className="tool-check"><input type="checkbox" checked={draft.sharper} onChange={event => update('sharper', event.target.checked)} /> Steeper resampling filter</label>
+          {draft.route === 3 && <label className="tool-check">
+            <input type="checkbox" checked={!!draft.strictPcm} onChange={event => update('strictPcm', event.target.checked)} />
+            Strict direct PCM (skip startup and pause fades, may click)
+          </label>}
+          {draft.route === 1 && <label className="tool-check">
+            <input type="checkbox" checked={!!draft.matrixHeadroom} onChange={event => update('matrixHeadroom', event.target.checked)} />
+            Reserve headroom for multichannel downmix
+          </label>}
           <label>PCM pause and resume fade · {draft.pauseFadeMilliseconds} ms
-            <input type="range" min={250} max={600} step={50} value={draft.pauseFadeMilliseconds}
+            <input type="range" disabled={draft.route === 3 && draft.strictPcm} min={250} max={600} step={50} value={draft.pauseFadeMilliseconds}
               onChange={event => update('pauseFadeMilliseconds', Number(event.target.value))} />
           </label>
         </div>
