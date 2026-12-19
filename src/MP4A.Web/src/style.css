@@ -34,29 +34,6 @@
   color: var(--ink);
 }
 
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --base: #f1f2f4;
-    --glass: rgb(255 255 255 / 80%);
-    --raised: #fff;
-    --ink: #181e26;
-    --muted: #4e5a66;
-    --line: rgb(24 30 38 / 20%);
-    --hover: rgb(24 30 38 / 8%);
-    --accent: #244863;
-    --accent-ink: #fff;
-    --ring: #1a6091;
-    --pane: rgb(234 238 243 / 65%);
-    --dock-surface: rgb(250 251 253 / 96%);
-    --signal-surface: rgb(255 255 255 / 88%);
-    --signal-mix: black;
-    --signal-on: #fff;
-    --danger: #a32127;
-    --shadow: 0 16px 42px rgb(33 48 65 / 20%);
-  }
-}
-
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; overflow: hidden; font-size: var(--type-body); -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }

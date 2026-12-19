@@ -90,7 +90,7 @@ public sealed partial class MainWindow : Window
         mediaToolsAvailable = Media.HasFFmpeg;
         AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MP4A.ico"));
         InitializeCaption();
-        ApplyGlassroomTheme(Application.Current.RequestedTheme == ApplicationTheme.Dark);
+        ApplyGlassroomTheme(true);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = WindowPresentation.DpiScale(WindowNative.GetWindowHandle(this));
         int Pixels(int units) => (int)Math.Round(units * scale);
