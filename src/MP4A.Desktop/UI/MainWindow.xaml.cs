@@ -88,7 +88,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Media.FFmpegFolder = library.Get<string>("ffmpeg-folder");
         mediaToolsAvailable = Media.HasFFmpeg;
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MP4A.ico"));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo V2.ico"));
         InitializeCaption();
         ApplyGlassroomTheme(Application.Current.RequestedTheme == ApplicationTheme.Dark);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
