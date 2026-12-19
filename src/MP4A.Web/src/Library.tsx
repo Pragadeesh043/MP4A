@@ -18,7 +18,7 @@ const discoverySize = 6
 const recentPages = new WeakMap<Bridge, Map<string, Page>>()
 
 export function CatalogView({ bridge, revision, route, query, folder, detail, open, back, play, enqueue, inspect, recent, playingTrackId, browsePosition, browseScope,
-  playlists, openPlaylist, playlistTools }: {
+  playlists, openPlaylist, playlistTools, reportSearchStatus }: {
   bridge: Bridge
   revision: number
   route: Route
@@ -36,6 +36,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   browseScope: string
   playlists: Playlist[]
   openPlaylist: (item: Playlist) => void
+  reportSearchStatus: (message: string) => void
   playlistTools?: { create: () => void; import: () => void; add: (item: Playlist) => void
     remove: (playlistId: string, trackId: string) => void; export: (id: string) => void; delete: (item: Playlist) => void }
 }) {
@@ -80,6 +81,10 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   const first = pages.get(0)?.[0]
   const albums = discover ? (pages.get(0) ?? []).filter(item => 'firstTrackId' in item) : []
   const failure = errors.entries().next().value
+  useEffect(() => {
+    if (query && !detail && firstPageSettled && !errors.has(0) && total !== null)
+      reportSearchStatus(total === 0 ? 'No matches found.' : `${total} ${total === 1 ? kind.slice(0, -1) : kind} found.`)
+  }, [query, detail, firstPageSettled, errors, total, kind, reportSearchStatus])
 
   const load = useCallback((offset: number) => {
     const requests = requested.current
@@ -112,6 +117,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
     active.current = true
     requested.current = new Set()
     setErrors(new Map())
+    setFirstPageSettled(false)
     load(0)
     return () => { active.current = false }
   }, [load])

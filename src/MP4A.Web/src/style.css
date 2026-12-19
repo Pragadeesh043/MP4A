@@ -20,6 +20,7 @@
   --dock-surface: rgb(15 15 15 / 94%);
   --signal-surface: rgb(19 19 19 / 72%);
   --signal-mix: white;
+  --signal-blend: 68%;
   --signal-on: #141414;
   --danger: #ffb1ae;
   --shadow: 0 16px 42px rgb(0 0 0 / 36%);
@@ -38,13 +39,13 @@
 body { margin: 0; overflow: hidden; font-size: var(--type-body); -webkit-tap-highlight-color: transparent; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: 0.45; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
 ::selection { color: var(--accent-ink); background: var(--accent); }
 
 .app-shell {
-  --title-initial: color-mix(in oklab, rgb(var(--album-primary)) 78%, var(--ink));
-  --signal-accent: color-mix(in srgb, rgb(var(--album-primary)), var(--signal-mix) 48%);
-  --signal-secondary: color-mix(in srgb, rgb(var(--album-secondary)), var(--signal-mix) 53%);
+  --signal-accent: color-mix(in srgb, rgb(var(--album-primary)), var(--signal-mix) var(--signal-blend));
+  --signal-secondary: color-mix(in srgb, rgb(var(--album-secondary)), var(--signal-mix) var(--signal-blend));
   position: relative;
   isolation: isolate;
   height: 100dvh;
@@ -66,7 +67,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   background: linear-gradient(to bottom, transparent, var(--pane) var(--caption-blend));
   border-image: linear-gradient(to bottom, transparent, var(--line) var(--caption-blend)) 1;
 }
-.app-shell h1::first-letter, .full-header > span::first-letter, :is(.brand, .full-brand) strong::first-letter { color: var(--title-initial); }
+.app-shell h1::first-letter, .full-header > span::first-letter, :is(.brand, .full-brand) strong::first-letter { color: var(--signal-accent); }
 :is(.brand, .full-brand) strong { display: inline-block; }
 
 .ambient { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; transition: --player-glow-primary 760ms ease-in-out, --player-glow-secondary 760ms ease-in-out; }
@@ -418,7 +419,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .queue-kind { color: var(--signal-accent); font-size: var(--type-caption); margin-bottom: 5px; }
 .queue-preview-row { grid-template-columns: minmax(0, 1fr) auto; }
 .toast { position: absolute; z-index: 5; left: 50%; bottom: 105px; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; width: max-content; max-width: min(92vw, 480px); padding: 9px 11px 9px 15px; border-radius: 12px; background: var(--raised); box-shadow: var(--shadow); }
-.startup-error { padding: 20px; }
+.startup-error { display: grid; justify-items: start; align-content: start; gap: 12px; min-height: 100dvh; padding: 20px; background: var(--base); }
 .tool-dialog { position: fixed; inset: 0; margin: auto; width: min(740px, calc(100% - 26px)); max-height: min(790px, calc(100dvh - 28px)); border-radius: var(--radius); color: var(--ink); background: var(--raised); box-shadow: var(--shadow); overflow: hidden; }
 .tool-dialog[open] { display: flex; flex-direction: column; }
 .tool-dialog[data-compact] { width: min(390px, calc(100% - 26px)); max-height: min(500px, calc(100dvh - 28px)); }

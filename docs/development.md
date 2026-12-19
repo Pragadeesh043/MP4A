@@ -45,3 +45,17 @@ The default profile remains `%LOCALAPPDATA%\Soundroom`. Use an absolute `MP4A_DA
 | `ArtworkThumbnails/artwork.db` | `thumbnails` caches extraction results. `cover_assets` stores deduplicated cover images and previews. `cover_links` associates track keys with saved covers. |
 
 Keep changes focused and describe verification. Use an isolated profile and a synthetic fixture for playback bug reports. Redact paths and track names from logs. See the [release checklist](release.md) and [third-party notices](../THIRD-PARTY-NOTICES.md).
+
+### Recover a library backup
+
+MP4A saves a SQLite snapshot in the active profile’s `LibraryBackups` folder before a library reset and before the first database initialization by a different app version. A failed backup stops the reset or initialization. Snapshots include the catalog, playlists, library settings, and DSP presets. They do not include media files, generated artwork, or WebView data. Keep backup files private because they contain local paths and library metadata.
+
+Close all MP4A windows using that profile, then start MP4A with the name of the snapshot to restore:
+
+```powershell
+.\MP4A.exe --restore-library-backup '20261219-120000-before-reset-<id>.db'
+```
+
+Use a file name from the active profile’s `LibraryBackups` folder. MP4A validates the selected snapshot and saves a `before-restore` copy of the current database before replacing it. For an isolated restore, set `MP4A_DATA_DIRECTORY` to the absolute test-profile path before launching. Snapshots are retained until you remove or archive them.
+
+If the current database is damaged, MP4A keeps it and any SQLite sidecars in a `quarantine-*` subfolder under `LibraryBackups`. If recovery is interrupted, close MP4A and repeat the same restore command. Keep an off-volume copy of important snapshots if you need to recover from disk or profile loss.

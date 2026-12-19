@@ -20,7 +20,7 @@ public sealed partial class MainWindow
             {
                 XamlRoot = WindowSurface.XamlRoot,
                 Title = "Reset library?",
-                Content = "This clears imported tracks, cached artwork, listening history, the queue, playlists, and remembered music folders. Your audio files, audio preferences, and EQ presets are kept.",
+                Content = "MP4A saves a recovery backup before clearing imported tracks, cached artwork, listening history, the queue, playlists, and remembered music folders. Your audio files, audio preferences, and EQ presets are kept.",
                 PrimaryButtonText = "Reset library",
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close
@@ -45,6 +45,7 @@ public sealed partial class MainWindow
             if (sourceScan is { } scan)
                 await scan;
             await fileActivation;
+            await Task.Run(library.BackupBeforeReset, libraryLifetime.Token);
             StopFromMediaControls();
             await Task.WhenAll(coverJobs.Values.Select(job => job.Value));
             await thumbnails.ClearAsync();
@@ -70,6 +71,7 @@ public sealed partial class MainWindow
             ResetPlaybackOrder(keepCurrent: false);
             RefreshLibrary();
             status = "Library reset.";
+            Diagnostics.RecordHealth(Diagnostics.HealthEvent.LibraryResetCompleted);
         }
         finally
         {

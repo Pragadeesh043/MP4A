@@ -263,15 +263,23 @@ internal sealed partial class Library
 {
     private readonly string connectionString;
 
-    public Library(string? dataDirectory = null)
+    public Library(string? dataDirectory = null, string? applicationVersion = null)
     {
         string folder = dataDirectory ?? Diagnostics.DataDirectory;
         Directory.CreateDirectory(folder);
+        if (LibraryRecovery.RestorePending(folder))
+            throw new InvalidOperationException("A library restore was interrupted. Run Restore Library Backup again before opening this profile.");
+        string databasePath = Path.Combine(folder, "library.db");
+        bool existing = File.Exists(databasePath);
         connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = System.IO.Path.Combine(folder, "library.db")
+            DataSource = databasePath
         }.ToString();
         using var db = Open();
+        string version = applicationVersion ?? typeof(Library).Assembly.GetName().Version!.ToString();
+        bool versionChanged = ReadProfileVersion(db) != version;
+        if (existing && versionChanged)
+            LibraryRecovery.CreateBackup(db, folder, "before-upgrade");
         using var command = db.CreateCommand();
         command.CommandText = """
             PRAGMA journal_mode=WAL;
@@ -296,6 +304,28 @@ internal sealed partial class Library
                 album_name TEXT COLLATE NOCASE, filename TEXT COLLATE NOCASE, duration REAL, added INTEGER);
             """;
         command.ExecuteNonQuery();
+        if (versionChanged)
+        {
+            command.CommandText = "INSERT OR REPLACE INTO settings VALUES ('library-application-version', $version)";
+            command.Parameters.AddWithValue("$version", version);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private static string? ReadProfileVersion(SqliteConnection db)
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'";
+        if (command.ExecuteScalar() is null)
+            return null;
+        command.CommandText = "SELECT data FROM settings WHERE name='library-application-version'";
+        return command.ExecuteScalar() as string;
+    }
+
+    public string BackupBeforeReset()
+    {
+        using var db = Open();
+        return LibraryRecovery.CreateBackup(db, Path.GetDirectoryName(db.DataSource)!, "before-reset");
     }
 
     private SqliteConnection Open() => SoundroomSqlite.Open(connectionString);

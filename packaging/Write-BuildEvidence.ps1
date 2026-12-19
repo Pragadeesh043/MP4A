@@ -2,44 +2,98 @@
 param(
     [Parameter(Mandatory)][string] $Payload,
     [Parameter(Mandatory)][string] $ReportDirectory,
+    [string] $Installer,
+    [switch] $RequireTrustedInstaller,
+    [string] $Dotnet,
     [switch] $CheckAdvisories
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $payloadPath = (Resolve-Path -LiteralPath $Payload).Path
-$out = (New-Item -ItemType Directory -Force -Path $ReportDirectory).FullName
-$dotnet = Join-Path $root '.dotnet/dotnet.exe'
-if (!(Test-Path $dotnet)) { $dotnet = 'dotnet' }
+$reportPath = [IO.Path]::GetFullPath($ReportDirectory)
+if ($reportPath -eq $payloadPath -or $reportPath.StartsWith($payloadPath + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Store release evidence outside the installer payload.'
+}
+$out = (New-Item -ItemType Directory -Force -Path $reportPath).FullName
+if (!$Dotnet) {
+    $Dotnet = Join-Path $root '.dotnet/dotnet.exe'
+    if (!(Test-Path $Dotnet)) { $Dotnet = 'dotnet' }
+}
+if ($RequireTrustedInstaller -and !$Installer) { throw 'Provide the exact installer to verify its signature.' }
 $ffmpeg = Join-Path $payloadPath 'Tools/FFmpeg'
 & (Join-Path $PSScriptRoot 'Test-FFmpeg.ps1') -Directory $ffmpeg
-$files = foreach ($relative in 'MP4A.exe','MP4A.dll','phonon.dll','Cavern.dll','Cavern.Format.dll',
-        'Tools/FFmpeg/ffmpeg.exe','Tools/FFmpeg/ffprobe.exe','Tools/SACD/sacd_extract.exe') {
-    $path = Join-Path $payloadPath $relative
-    if (Test-Path -LiteralPath $path) {
-        [ordered]@{ name = $relative; sha256 = (Get-FileHash -LiteralPath $path).Hash
-            version = [Diagnostics.FileVersionInfo]::GetVersionInfo($path).FileVersion }
+function Get-ArtifactRecord([string] $Path, [string] $Name) {
+    $item = Get-Item -LiteralPath $Path
+    $record = [ordered]@{ name = $Name; bytes = $item.Length; sha256 = (Get-FileHash -LiteralPath $Path).Hash }
+    if ($item.Extension -in '.exe', '.dll', '.sys', '.msix') {
+        $signature = Get-AuthenticodeSignature -LiteralPath $Path
+        $record.version = $item.VersionInfo.FileVersion
+        $record.signature = [ordered]@{
+            status = $signature.Status.ToString()
+            publisher = $signature.SignerCertificate.Subject
+            thumbprint = $signature.SignerCertificate.Thumbprint
+            timestamped = $null -ne $signature.TimeStamperCertificate
+        }
     }
+    $record
 }
+$files = @(Get-ChildItem -LiteralPath $payloadPath -File -Recurse | Sort-Object FullName | ForEach-Object {
+    Get-ArtifactRecord $_.FullName ([IO.Path]::GetRelativePath($payloadPath, $_.FullName).Replace('\', '/'))
+})
+$installerRecord = if ($Installer) {
+    $resolvedInstaller = (Resolve-Path -LiteralPath $Installer).Path
+    Get-ArtifactRecord $resolvedInstaller ([IO.Path]::GetFileName($resolvedInstaller))
+}
+$lockPath = Join-Path $root 'src/MP4A.Web/package-lock.json'
+$assetsPath = Join-Path $root 'src/MP4A.Desktop/obj/project.assets.json'
+$lock = Get-Content -LiteralPath $lockPath -Raw | ConvertFrom-Json -AsHashtable
+$assets = Get-Content -LiteralPath $assetsPath -Raw | ConvertFrom-Json -AsHashtable
+$inventory = [ordered]@{
+    npm = @($lock.packages.GetEnumerator() | Where-Object Key | ForEach-Object {
+        @{ path = $_.Key; version = $_.Value.version; integrity = $_.Value.integrity; development = [bool]$_.Value.dev }
+    })
+    nuget = @($assets.libraries.GetEnumerator() | Where-Object { $_.Value.type -eq 'package' } | ForEach-Object {
+        @{ package = $_.Key; sha512 = $_.Value.sha512 }
+    })
+    executablePayload = @($files | Where-Object { $_.signature })
+}
+$inventory | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $out 'dependency-inventory.json') -Encoding utf8
 $report = [ordered]@{
-    sdk = (& $dotnet --version)
+    sourceCommit = (& git -C $root rev-parse HEAD)
+    sourceDirty = [bool](& git -C $root status --porcelain)
+    sdk = (& $Dotnet --version)
     node = (& node --version)
     npm = (& npm.cmd --version)
-    uiLock = (Get-FileHash (Join-Path $root 'src/MP4A.Web/package-lock.json')).Hash
-    binaries = $files
+    uiLock = (Get-FileHash -LiteralPath $lockPath).Hash
+    dotnetAssets = (Get-FileHash -LiteralPath $assetsPath).Hash
+    payload = $files
+    installer = $installerRecord
     ffmpeg = (& (Join-Path $ffmpeg 'ffmpeg.exe') -version)
     decoders = (& (Join-Path $ffmpeg 'ffmpeg.exe') -hide_banner -decoders)
     advisoryChecks = 'Not run'
 }
 if ($CheckAdvisories) {
     $project = Join-Path $root 'src/MP4A.Desktop/MP4A.Desktop.csproj'
-    & $dotnet package list --project $project --no-restore --include-transitive --vulnerable --format json |
+    & $Dotnet package list --project $project --no-restore --include-transitive --vulnerable --format json |
         Set-Content -LiteralPath (Join-Path $out 'nuget.json') -Encoding utf8
     $nugetExit = $LASTEXITCODE
     & npm.cmd --prefix (Join-Path $root 'src/MP4A.Web') audit --json |
         Set-Content -LiteralPath (Join-Path $out 'npm.json') -Encoding utf8
-    $report.advisoryChecks = @{ nugetExit = $nugetExit; npmExit = $LASTEXITCODE }
+    $npmExit = $LASTEXITCODE
+    $nugetReport = Get-Content -LiteralPath (Join-Path $out 'nuget.json') -Raw | ConvertFrom-Json
+    $nugetFindings = @(
+        foreach ($framework in $nugetReport.projects.frameworks) {
+            foreach ($package in @($framework.topLevelPackages) + @($framework.transitivePackages)) {
+                if ($package.vulnerabilities) { $package.id }
+            }
+        }
+    )
+    $report.advisoryChecks = @{ nugetExit = $nugetExit; npmExit = $npmExit; vulnerableNugetPackages = $nugetFindings }
 }
 $report | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'build.json') -Encoding utf8
-if ($CheckAdvisories -and ($nugetExit -or $report.advisoryChecks.npmExit)) {
+if ($CheckAdvisories -and ($nugetExit -or $npmExit -or $nugetFindings.Count -or $nugetReport.problems)) {
     throw 'Review the advisory reports for vulnerabilities or a failed advisory lookup.'
+}
+if ($RequireTrustedInstaller -and ($installerRecord.signature.status -ne 'Valid' -or !$installerRecord.signature.timestamped)) {
+    throw 'The installer must have a valid and timestamped Authenticode signature.'
 }

@@ -12,5 +12,7 @@
     <Reference Include="$(AppDir)/MP4A.dll" />
     <Reference Include="$(AppDir)/NAudio*.dll" />
     <Reference Include="$(AppDir)/Cavern*.dll" />
+    <Reference Include="$(AppDir)/Microsoft.Data.Sqlite.dll" />
+    <Reference Include="$(AppDir)/SQLitePCLRaw*.dll" />
   </ItemGroup>
 </Project>

@@ -10,6 +10,12 @@ To rebuild the 8.0.3 input, extract its corresponding source archive outside any
 
 ## GitHub
 
+Increment the desktop app version for each release so existing profiles receive a pre-upgrade library snapshot before database initialization. As part of the installed upgrade check, restore that snapshot in an isolated profile and verify playlists and settings. See [Recover a library backup](development.md#recover-a-library-backup).
+
+The installer build writes `release-evidence/build.json` and `release-evidence/dependency-inventory.json` next to the installer. These capture the pre-signing installer hash, every staged file and executable signature, and the resolved npm and NuGet inputs. Treat the dependency inventory as input to the release SBOM rather than a verified component-to-file mapping. Archive the post-signing SHA-256 and signature verification separately. Promotion requires a trusted, timestamped installer signature, review of bundled executable signatures and provenance, and reviewed advisory results.
+
+Use the [Windows production operations runbook](production-operations.md) for candidate acceptance, staged rollout, and rollback.
+
 1. Build the x64 installer with `./build.ps1 -Installer -OutputDirectory <output> -FFmpegDirectory <path-to-Tools/FFmpeg>`. The `./build-app.ps1 -FFmpegDirectory <path-to-Tools/FFmpeg>` wrapper uses the default output directory. Use a checksum-verified E-AC-3-capable release input. Check the installer, checksum, and [third-party notices](../THIRD-PARTY-NOTICES.md).
 2. Verify clean install and upgrade in an isolated Windows profile. Check the library, playback, and app icon. Silent install uses the NSIS `/S` switch.
 3. Choose the version and tag for the release. Attach `MP4A-Setup-x64.exe` and its SHA-256 checksum to the matching GitHub release. Mention the WebView2 prerequisite and bundled FFmpeg build in the release description.

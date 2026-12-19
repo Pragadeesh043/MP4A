@@ -6,6 +6,11 @@ namespace Soundroom;
 internal static class Diagnostics
 {
     private static readonly object Gate = new();
+    private static readonly Guid HealthSession = Guid.NewGuid();
+    internal enum HealthEvent { GlassroomReady, GlassroomFailed, LibraryResetCompleted, LibraryRestoreCompleted }
+
+    public static void RecordHealth(HealthEvent healthEvent) =>
+        Write("Health", $"event={healthEvent};session={HealthSession:N};version={typeof(Diagnostics).Assembly.GetName().Version}");
     public static string DataDirectory { get; } =
         Environment.GetEnvironmentVariable("MP4A_DATA_DIRECTORY") is { Length: > 0 } isolated
             ? Path.GetFullPath(isolated)

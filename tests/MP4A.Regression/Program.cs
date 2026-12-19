@@ -5,6 +5,25 @@ Environment.SetEnvironmentVariable("MP4A_DATA_DIRECTORY", root.FullName);
 Media.FFmpegFolder = Path.GetFullPath(args[0]);
 try
 {
+    if (args.Length == 2 && args[1] == "--library-recovery")
+    {
+        try { LibraryRecoveryChecks.Run(root.FullName); }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); }
+        return;
+    }
+    if (args.Length == 2 && args[1] == "--catalog-load")
+    {
+        try { await CatalogLoadChecks.RunAsync(root.FullName); }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); }
+        return;
+    }
+    if (args.Length is 2 or 3 && args[1] == "--desktop-recovery")
+    {
+        string executable = args.Length == 3 ? Path.GetFullPath(args[2]) : Path.Combine(AppContext.BaseDirectory, "MP4A.exe");
+        try { await LibraryRecoveryChecks.RunDesktopAsync(root.FullName, executable); }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); }
+        return;
+    }
     if (args.Length >= 4 && args[1] == "--usb")
     {
         await UsbChecks.Run(args[2], args[3], args[4..]);
@@ -123,7 +142,21 @@ try
         }
     }
 }
-finally { root.Delete(true); }
+finally
+{
+    // A WebView child can hold its profile lock briefly after the desktop process exits.
+    int retries = args.Contains("--desktop-recovery") ? 20 : 0;
+    while (true)
+    {
+        try { root.Delete(true); break; }
+        catch (IOException) when (retries-- > 0) { await Task.Delay(250); }
+        catch (IOException error) when (args.Contains("--desktop-recovery"))
+        {
+            Console.Error.WriteLine($"The isolated desktop fixture at {root.FullName} was not fully removed: {error.Message}");
+            break;
+        }
+    }
+}
 
 async Task<Track> ConvertFixture(Track source, string codec, string name)
 {

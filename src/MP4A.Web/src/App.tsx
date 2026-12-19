@@ -43,6 +43,7 @@ export function App({ player }: { player: Player }) {
   const [detail, setDetail] = useState<Detail | null>(null)
   const [search, setSearch] = useState('')
   const [query, setQuery] = useState('')
+  const [searchStatus, setSearchStatus] = useState<{ key: string; message: string }>()
   const [folder, setFolder] = useState('')
   const [browseFilterRevision, setBrowseFilterRevision] = useState(0)
   const [tool, setTool] = useState<Tool | null>(null)
@@ -63,6 +64,8 @@ export function App({ player }: { player: Player }) {
   const searchLabel = route === 'Library' ? 'Search albums by name' : 'Search this view'
   const viewQuery = route === 'Library' && detail ? '' : query
   const browseScope = route === 'Browse' ? JSON.stringify([query, folder, browseFilterRevision]) : ''
+  const catalogKey = JSON.stringify([route, viewQuery, folder, detail?.item.id ?? '', browseScope])
+  const reportSearchStatus = useCallback((message: string) => setSearchStatus({ key: catalogKey, message }), [catalogKey])
   const loadPlaylists = useCallback(() => player.bridge.request('library', { kind: 'playlists', offset: 0, limit: 60 }),
     [player, catalogRevision])
   const { data: playlists } = useResource(loadPlaylists)
@@ -196,6 +199,10 @@ export function App({ player }: { player: Player }) {
       <div ref={shell} className="app-shell" data-custom-caption={desktop?.customCaption || undefined}
         style={{ '--album-primary': ambient.colors[0], '--album-secondary': ambient.colors[1] } as CSSProperties}>
         <Ambient layer={ambient} tinted={playing} />
+        <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+          {!settingsOpen && !expanded && search.trim() === viewQuery && searchStatus?.key === catalogKey
+            ? searchStatus.message : ''}
+        </p>
         <div className="workspace" inert={expanded} aria-hidden={expanded || undefined} data-queue-rail={wide && showRail}>
           <aside className="sidebar" aria-label="Music navigation">
             <div className="brand"><img className="brand-symbol" src="./brand.png" alt="" width="38" height="38" /><strong>MP4A</strong></div>
@@ -237,10 +244,11 @@ export function App({ player }: { player: Player }) {
               </div>
             </header>
             <AnimatePresence initial={false} mode="wait">
-              <motion.div className="route-frame" key={JSON.stringify([route, viewQuery, folder, detail?.item.id ?? '', browseScope])}
+              <motion.div className="route-frame" key={catalogKey}
                 initial={{ opacity: 0, y: 9 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}
                 transition={{ duration: 0.17 }}>
                 <CatalogView bridge={player.bridge} revision={catalogRevision ?? 0} route={route} query={viewQuery} folder={folder} detail={detail} open={setDetail} back={() => setDetail(null)}
+                  reportSearchStatus={reportSearchStatus}
                   playlists={userPlaylists} openPlaylist={openPlaylist}
                   playlistTools={desktop ? {
                     create: () => setPlaylistDialog('create'),
