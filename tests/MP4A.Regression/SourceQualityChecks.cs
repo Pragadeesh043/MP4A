@@ -39,7 +39,7 @@ internal static class SourceQualityChecks
             }
             var track = await Media.ProbeAsync(path);
             var result = SourceQualityCheck.Scan(track, default);
-            string expected = fixture switch { "quiet" => "Inconclusive", "edge" => "Possible upsampling", _ => "No consistent cutoff" };
+            string expected = fixture switch { "quiet" or "mixed" => "Inconclusive", "edge" => "Possible upsampling", _ => "No consistent cutoff" };
             if (!result.Bandwidth.StartsWith(expected) ||
                 (fixture == "padded" && !result.Precision.StartsWith("Sampled PCM fits 16-bit")) ||
                 (fixture == "native" && bits == 24 && !result.Precision.StartsWith("Sampled PCM uses bits")))

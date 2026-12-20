@@ -67,13 +67,22 @@ function SourceQuality({ player, id, busy }: { player: Player; id: string; busy:
     }
   }
 
+  async function cancel() {
+    const request = active.current
+    if (!request) return
+    try {
+      await bridge.request('cancelSourceQuality', { request })
+    } catch {
+      if (active.current === request)
+        setMessage('Could not confirm cancellation. The scan may still be running. Try Cancel again.')
+    }
+  }
+
   return <section className="tool-form">
     <h3>Source Quality</h3>
     <div className="tool-actions">
       <button className="load-more" disabled={busy || running} onClick={() => void scan()}>Check source quality</button>
-      {running && <button className="load-more" onClick={() => {
-        if (active.current) void bridge.request('cancelSourceQuality', { request: active.current }).catch(() => {})
-      }}>Cancel</button>}
+      {running && <button className="load-more" onClick={() => void cancel()}>Cancel</button>}
     </div>
     <div role="status">
       {message && <p>{message}</p>}

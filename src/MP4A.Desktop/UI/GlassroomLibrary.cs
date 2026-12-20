@@ -264,7 +264,7 @@ public sealed partial class MainWindow
                 string headers = cors +
                     (stream is null ? "Cache-Control: no-store" : $"Content-Type: {type}\r\nCache-Control: " +
                         (assetRequest ? "max-age=31536000, immutable" : "no-store"));
-                if (!string.IsNullOrEmpty(preview))
+                if (WebArtworkHeaders.SafePreview(preview))
                     headers += $"\r\nAccess-Control-Expose-Headers: X-Artwork-Preview\r\nX-Artwork-Preview: {preview}";
                 args.Response = stream is not null
                     ? sender.Environment.CreateWebResourceResponse(stream, 200, "OK", headers)

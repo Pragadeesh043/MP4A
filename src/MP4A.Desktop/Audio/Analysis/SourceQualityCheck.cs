@@ -20,7 +20,7 @@ internal static class SourceQualityCheck
         int[] cutoffs = [16000, 20000, 22050, 24000, 32000, 44100, 48000];
         var edges = cutoffs.Where(hz => hz + 1000 < track.Rate / 2).ToArray();
         var votes = new int[edges.Length];
-        var contradicted = new bool[edges.Length];
+        var aboveCutoff = new int[edges.Length];
         var raw = new byte[Size * track.Channels * sizeof(int)];
         var fft = new Complex[Size];
         var power = new double[Size / 2];
@@ -73,21 +73,18 @@ internal static class SourceQualityCheck
                         int width = (int)(500 * binsPerHz);
                         double below = Max(power.AsSpan(center - width * 2, width));
                         double above = Max(power.AsSpan(center + width));
-                        if (above > reference * 1e-5) contradicted[edge] = true;
+                        if (above > reference * 1e-5) aboveCutoff[edge]++;
                         if (below > reference * 1e-6 && above < below * 1e-3) votes[edge]++;
                     }
                 }
             }
         }
-        int match = -1;
-        for (int i = 0; i < edges.Length; i++)
-        {
-            if (contradicted[i] || votes[i] < Math.Max(3, (active + 2) / 3)) continue;
-            match = i;
-            break;
-        }
+        int match = Array.FindIndex(votes, count => count >= Math.Max(3, (active + 2) / 3));
+        bool mixed = match >= 0 && aboveCutoff[match] > 0;
         string bandwidth = active < 3 ? "Inconclusive. Too little active audio was sampled." :
             match < 0 ? "No consistent cutoff detected at the frequencies checked." :
+            mixed ? $"Inconclusive. Near {edges[match] / 1000d:0.##} kHz, {votes[match]} of {active} active channel windows showed roll-off. " +
+                $"{aboveCutoff[match]} contained signal above the cutoff." :
             $"{(edges[match] is 22050 or 24000 or 44100 or 48000 ? "Possible upsampling" : "Bandwidth limited")}. " +
             $"Repeated roll-off near {edges[match] / 1000d:0.##} kHz ({votes[match]} of {active} active channel windows).";
         string precision = track.Bits == 16 ? "16-bit PCM. The padding check applies to 24-bit files." :
@@ -95,6 +92,7 @@ internal static class SourceQualityCheck
             (sampleBits & 0xffff) == 0 ? "Sampled PCM fits 16-bit precision. The low eight valid bits were zero." :
             "Sampled PCM uses bits below 16-bit precision. Dither or processing can also set these bits.";
         string summary = active < 3 ? "There wasn’t enough sound to assess this file." :
+            mixed ? "Inconclusive. Some parts of the audio have a high-frequency cutoff, while others still contain sound above it." :
             match >= 0 ? "The audio has a sharp high-frequency cutoff. It may come from a lower-sample-rate or bandwidth-limited source or from how it was mastered." :
             "The scan found no clear signs of a sharp frequency cutoff.";
         if (active >= 3 && track.Bits == 24 && (sampleBits & 0xffff) == 0)

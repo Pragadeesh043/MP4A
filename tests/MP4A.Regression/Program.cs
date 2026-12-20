@@ -91,6 +91,9 @@ try
     await Reject(() => PlaylistFiles.ReadEntriesAsync(list, default), "playlist line limit");
     await File.WriteAllTextAsync(list, "#EXTM3U\nfirst.wav\n");
     Check((await PlaylistFiles.ReadEntriesAsync(list, default)).Single() == "first.wav", "valid playlist recovery");
+    Check(WebArtworkHeaders.SafePreview("data:image/jpeg;base64,AQID") &&
+        !WebArtworkHeaders.SafePreview("data:image/jpeg;base64,AQID\r\nX-Injected: yes") &&
+        !WebArtworkHeaders.SafePreview("data:text/html;base64,AQID"), "artwork preview header validation");
     string cue = Path.Combine(root.FullName, "test.cue");
     await File.WriteAllTextAsync(cue, "FILE \"next.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"Test\"\nINDEX 01 00:00:00\n",
         System.Text.Encoding.Unicode);
