@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Artwork } from './Artwork'
 import type { BookletPage, MetadataEdits, TrackDetails } from './desktop'
 import { Player, timeLabel, useResource } from './player'
@@ -27,8 +27,65 @@ export function FileTools({ player, id }: { player: Player; id: string }) {
       <button className="load-more" onClick={() => setBooklet(open => !open)} aria-expanded={booklet}>Artwork and booklet</button>
       <span role="status">{busy ? 'Working…' : message}</span>
     </div>
+    {data && <SourceQuality key={id} player={player} id={id} busy={busy} />}
     {booklet && <Booklet player={player} id={id} />}
   </div>
+}
+
+function SourceQuality({ player, id, busy }: { player: Player; id: string; busy: boolean }) {
+  const active = useRef<string | null>(null)
+  const [running, setRunning] = useState(false)
+  const [result, setResult] = useState<{ summary: string; bandwidth: string; precision: string } | null>(null)
+  const [message, setMessage] = useState('')
+  const bridge = player.bridge
+
+  useEffect(() => () => {
+    const request = active.current
+    active.current = null
+    if (request) void bridge.request('cancelSourceQuality', { request }).catch(() => {})
+  }, [bridge])
+
+  async function scan() {
+    const request = crypto.randomUUID()
+    active.current = request
+    setResult(null)
+    setRunning(true)
+    setMessage('Sampling audio…')
+    try {
+      const quality = await bridge.request('sourceQuality', { id, request })
+      if (active.current !== request) return
+      setResult(quality)
+      setMessage(quality ? '' : 'Source quality check canceled.')
+    } catch (error) {
+      if (active.current === request)
+        setMessage(error instanceof Error ? error.message : 'Source quality check failed.')
+    } finally {
+      if (active.current === request) {
+        active.current = null
+        setRunning(false)
+      }
+    }
+  }
+
+  return <section className="tool-form">
+    <h3>Source Quality</h3>
+    <div className="tool-actions">
+      <button className="load-more" disabled={busy || running} onClick={() => void scan()}>Check source quality</button>
+      {running && <button className="load-more" onClick={() => {
+        if (active.current) void bridge.request('cancelSourceQuality', { request: active.current }).catch(() => {})
+      }}>Cancel</button>}
+    </div>
+    <div role="status">
+      {message && <p>{message}</p>}
+      {result && <p>{result.summary}</p>}
+    </div>
+    {result && <details>
+      <summary>Technical details</summary>
+      <p>{result.bandwidth}</p>
+      <p>{result.precision}</p>
+      <p>These observations describe sampled audio. They cannot verify the original master.</p>
+    </details>}
+  </section>
 }
 
 function TrackFields({ player, id, update, track, busy }: {

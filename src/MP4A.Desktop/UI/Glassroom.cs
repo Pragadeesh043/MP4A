@@ -383,6 +383,12 @@ public sealed partial class MainWindow
             case "analyzeTrack":
                 await AnalyzeTrack(WebText(args, "id"), args.GetProperty("edition").GetBoolean());
                 break;
+            case "sourceQuality":
+                return await ScanSourceQuality(WebText(args, "id"), WebText(args, "request"));
+            case "cancelSourceQuality":
+                if (sourceQualityRequest == WebText(args, "request"))
+                    sourceQualityScan?.Cancel();
+                break;
             case "booklet":
                 return await ReadBooklet(WebText(args, "id"));
             case "bookletPage":

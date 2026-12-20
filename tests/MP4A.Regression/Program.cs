@@ -5,6 +5,11 @@ Environment.SetEnvironmentVariable("MP4A_DATA_DIRECTORY", root.FullName);
 Media.FFmpegFolder = Path.GetFullPath(args[0]);
 try
 {
+    if (args.Length == 2 && args[1] == "--source-quality")
+    {
+        await SourceQualityChecks.Run(root.FullName);
+        return;
+    }
     if (args.Length == 2 && args[1] == "--library-recovery")
     {
         try { LibraryRecoveryChecks.Run(root.FullName); }

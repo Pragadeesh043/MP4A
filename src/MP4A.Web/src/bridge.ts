@@ -105,6 +105,8 @@ export type Commands = {
   trackDetails: { args: { id: string }; result: TrackDetails }
   rateTrack: { args: { id: string; rating: number }; result: null }
   analyzeTrack: { args: { id: string; edition: boolean }; result: null }
+  sourceQuality: { args: { id: string; request: string }; result: { summary: string; bandwidth: string; precision: string } | null }
+  cancelSourceQuality: { args: { request: string }; result: null }
   booklet: { args: { id: string }; result: BookletAsset[] }
   bookletPage: { args: { id: string; index: number; page: number }; result: BookletPage }
   dsp: { args: Record<string, never>; result: DspView }
@@ -155,7 +157,7 @@ class DesktopBridge implements Bridge {
     if (this.pending.size >= (method === 'state' ? 65 : 64))
       return Promise.reject(new Error('The player is busy. Wait for an operation to finish and try again.'))
     const id = ++this.nextId
-    const timeout = method === 'analyzeTrack' || method === 'importPlaylist' || method === 'exportPlaylist' ? 1_800_000
+    const timeout = method === 'analyzeTrack' || method === 'sourceQuality' || method === 'importPlaylist' || method === 'exportPlaylist' ? 1_800_000
       : ['library', 'featuredAlbums', 'play', 'seek', 'next', 'previous', 'jump', 'selectOutput', 'saveOutput', 'editDsp', 'booklet'].includes(method) ? 120_000 : 8000
     return new Promise<unknown>((resolve, reject) => {
       const timer = window.setTimeout(() => {

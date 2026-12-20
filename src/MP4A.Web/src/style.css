@@ -154,23 +154,6 @@ button:disabled { cursor: default; opacity: 0.45; }
 .playlist-art svg { width: 28%; height: 28%; }
 .featured-albums { position: relative; min-width: 0; border-radius: 17px; border: 1px solid var(--line); background: rgb(15 21 31 / 82%); color: #f5f5f5; box-shadow: 0 12px 34px #0003; }
 .discover-cover-flow { --cover-size: clamp(96px, 28cqw, 244px); position: relative; isolation: isolate; container-type: inline-size; display: grid; justify-items: center; padding: 3px 0 23px; }
-.cover-flow-ambient { position: absolute; inset: 0; z-index: -1; overflow: clip; pointer-events: none; }
-.cover-flow-gradient {
-  position: absolute;
-  inset: 5% 8% 12%;
-  --cover-light-primary: color-mix(in srgb, var(--player-glow-primary) 84%, #c0bcb4);
-  --cover-light-secondary: color-mix(in srgb, var(--player-glow-secondary) 88%, #c0bcb4);
-  background:
-    radial-gradient(ellipse 46% 43% at 54% 43%, color-mix(in srgb, var(--cover-light-primary) 82%, transparent), color-mix(in srgb, var(--cover-light-primary) 63%, transparent) 32%, color-mix(in srgb, var(--cover-light-primary) 28%, transparent) 64%, color-mix(in srgb, var(--cover-light-primary) 3%, transparent) 88%, transparent 100%),
-    radial-gradient(ellipse 43% 40% at 43% 54%, color-mix(in srgb, var(--cover-light-secondary) 59%, transparent), color-mix(in srgb, var(--cover-light-secondary) 43%, transparent) 32%, color-mix(in srgb, var(--cover-light-secondary) 17%, transparent) 64%, color-mix(in srgb, var(--cover-light-secondary) 2%, transparent) 88%, transparent 100%);
-  transition: --player-glow-primary 760ms ease-in-out, --player-glow-secondary 760ms ease-in-out;
-  animation: cover-flow-drift 28s ease-in-out infinite alternate;
-}
-@keyframes cover-flow-drift {
-  0% { transform: translate3d(-2%, 0, 0); }
-  55% { transform: translate3d(3%, 2%, 0); }
-  100% { transform: translate3d(0, 5%, 0); }
-}
 .cover-flow-stage { --flow-spacing: .66; position: relative; width: 100%; height: calc(var(--cover-size) + 56px); perspective: 900px; }
 .cover-flow-cover { position: absolute; left: 50%; top: 50%; width: var(--cover-size); aspect-ratio: 1; border-radius: 12px; box-shadow: 0 16px 28px #0008; opacity: calc(1 - var(--depth) * .16); transform: translate(-50%, -50%) translateX(calc(var(--distance) * var(--cover-size) * var(--flow-spacing))) translateZ(calc(var(--depth) * -58px)) rotateY(calc(var(--angle) * 1deg)); transition: transform .9s cubic-bezier(.22,.64,.22,1), opacity .62s ease; }
 .cover-flow-cover[data-wrapped] { animation: cover-flow-arrive .85s ease; }
@@ -179,7 +162,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .cover-flow-cover .artwork { width: 100%; height: 100%; border-radius: inherit; }
 .cover-flow-caption { display: grid; justify-items: center; max-width: 94%; text-align: center; }
 .cover-flow-caption h2 { grid-area: 1 / 1; overflow-wrap: anywhere; font-size: clamp(17px, 3.2cqw, 30px); font-weight: 700; text-shadow: 0 2px 12px #000b; }
-@media (prefers-reduced-motion: reduce) { .cover-flow-cover { transition: none; } .cover-flow-gradient, .cover-flow-cover[data-wrapped] { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .cover-flow-cover { transition: none; } .cover-flow-cover[data-wrapped] { animation: none; } }
 
 .hero { position: relative; isolation: isolate; min-width: 0; overflow: hidden; display: flex; align-items: center; min-height: clamp(218px, 34vh, 355px); color: #fafafa; border-radius: 16px; }
 .hero-image { position: absolute; inset: 0 0 0 auto; width: min(68%, 760px); height: 100%; z-index: -2; aspect-ratio: auto; background: transparent; mask-image: linear-gradient(90deg, transparent, black 30%); }
@@ -256,7 +239,6 @@ button:disabled { cursor: default; opacity: 0.45; }
 
 .dock { grid-column: 1 / -1; display: grid; grid-template-columns: auto minmax(115px, 1fr) minmax(124px, 1.65fr) auto; align-items: center; gap: clamp(12px, 1.8vw, 28px); padding: 9px clamp(12px, 2vw, 30px); border-width: 1px 0 0; background: var(--dock-surface); }
 /* In Discover the background is already diffuse, and reblurring it competes with the carousel for frame time. */
-.workspace:has(.cover-flow-ambient) > .dock { backdrop-filter: none; }
 .dock-transport { display: flex; align-items: center; gap: 4px; }
 .dock-track { justify-self: start; display: flex; align-items: center; min-width: 0; max-width: 100%; text-align: left; gap: 10px; border-radius: 8px; }
 .dock-track-text { display: grid; align-content: center; gap: 2px; min-width: 0; line-height: 1.2; }
@@ -524,7 +506,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 }
 
 @media (forced-colors: active) {
-  .ambient, .cover-flow-ambient { display: none; }
+  .ambient { display: none; }
   .app-shell[data-custom-caption] { background: Canvas; }
   .glass, .main-panel, .full-player { background: Canvas; }
   .range { appearance: auto; }

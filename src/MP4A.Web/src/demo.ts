@@ -158,6 +158,17 @@ export class DemoBridge implements Bridge {
 
   private async dispatch({ method, args }: Request): Promise<unknown> {
     switch (method) {
+      case 'trackDetails': {
+        const track = byId.get(args.id)
+        if (!track) throw new Error('This track is unavailable.')
+        return { ...track, path: 'Demo fixture', format: 'FLAC', fileSize: 0, codec: 'flac',
+          sourceRate: 96000, bits: 24, bitRate: 0, channels: 2, layout: 'stereo',
+          rating: 0, playCount: 0, tags: {}, analysis: null }
+      }
+      case 'sourceQuality':
+        return { summary: 'Demo example: The file is labeled 24-bit, but the sampled audio could fit in 16 bits.', bandwidth: 'Demo result: Possible upsampling. Repeated roll-off near 24 kHz.',
+          precision: 'Demo result: Sampled PCM fits 16-bit precision.' }
+      case 'cancelSourceQuality': return null
       case 'importResults': return { scanningSourceId: null, importing: false, sources: [] }
       case 'playbackHealth':
       case 'metadataPeers': return []
