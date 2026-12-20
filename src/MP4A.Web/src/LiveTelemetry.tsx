@@ -49,6 +49,47 @@ export function SignalPlots({ sample, spectrumOnly = false, phase = false }: {
   </div>
 }
 
+export function LiveSpectrogram({ sample, large = false }: { sample?: LiveSignal; large?: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  useEffect(() => {
+    const element = canvas.current
+    const context = element?.getContext('2d')
+    if (!element || !context || !sample?.spectrum.length) return
+    const width = 512, height = large ? 240 : 112
+    if (element.width !== width || element.height !== height) {
+      element.width = width
+      element.height = height
+    }
+    context.drawImage(element, 1, 0, width - 1, height, 0, 0, width - 1, height)
+    context.clearRect(width - 1, 0, 1, height)
+    sample.spectrum.forEach((level, index) => {
+      context.fillStyle = spectrogramColor(level)
+      const y = height - Math.ceil((index + 1) * height / sample.spectrum.length)
+      context.fillRect(width - 1, y, 1, Math.ceil(height / sample.spectrum.length) + 1)
+    })
+  }, [sample, large])
+
+  return <figure className={large ? 'live-spectrogram live-spectrogram-large' : 'live-spectrogram'}><figcaption>Spectrogram</figcaption>
+    <canvas ref={canvas} role="img" aria-label="Live spectrogram, low frequencies at the bottom and recent time at the right" />
+  </figure>
+}
+
+// FFT levels arrive in dBFS. Keep the noise floor dark and reserve hot colors for strong bins.
+const spectrogramStops = [
+  [0, 3, 10], [15, 22, 75], [23, 91, 174], [22, 163, 176],
+  [58, 186, 83], [229, 207, 55], [245, 95, 44],
+]
+
+export function spectrogramColor(db: number) {
+  const normalized = Number.isFinite(db) ? Math.max(0, Math.min(1, (db + 80) / 75)) : 0
+  const position = normalized * (spectrogramStops.length - 1)
+  const lower = Math.min(spectrogramStops.length - 2, Math.floor(position))
+  const fraction = position - lower
+  const channels = spectrogramStops[lower].map((value, channel) =>
+    Math.round(value + (spectrogramStops[lower + 1][channel] - value) * fraction))
+  return `rgb(${channels.join(', ')})`
+}
+
 function PeakMeter({ label, peak }: { label: string; peak?: number }) {
   const level = peak == null ? -60 : Math.max(-60, Math.min(0, toDb(peak)))
   const [held, setHeld] = useState(-60)
@@ -88,6 +129,7 @@ export function Telemetry({ player, compact = false }: { player: Player; compact
   })) : [{ label: 'L' }, { label: 'R' }]
   return <div className={compact ? 'telemetry telemetry-compact' : 'telemetry'}>
     <SignalPlots sample={sample} phase={!compact} />
+    {!compact && <LiveSpectrogram key={track?.id} sample={sample} />}
     <div className="telemetry-meters" aria-label="Output peak levels">
       {meters.map(({ label, peak }: { label: string; peak?: number }) => <div className="telemetry-meter" key={label}>
         <span>{label}</span>

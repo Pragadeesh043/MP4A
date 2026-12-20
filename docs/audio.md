@@ -27,6 +27,23 @@ Now Playing and the library share stored thumbnails from embedded covers or fold
 - **7.1 device / HeSuVi** sends mapped channels to an eight-channel Windows endpoint. It leaves spatial processing and volume to the external chain.
 - **Exclusive · direct PCM** negotiates a WASAPI format at the track’s rate and preserves the decoded integer samples during playback. Pause and resume apply 6 ms boundary fades. It rejects devices that lack a compatible format. The inspector shows the valid bits and any wider transport container.
 - **Exclusive · DSP / resampling** applies processing in double precision, uses the requested PCM rate and precision, then quantizes to the negotiated output format.
+- **ASIO · PCM (experimental)** sends stereo 32-bit floating-point PCM through a selected ASIO driver. The driver must report support for the track or selected target rate. DSP and software volume are available on this route; it is not a bit-perfect route. Hardware output and channel mapping still need validation with a physical ASIO PCM device.
+
+### Resampler settings and measured response
+
+MP4A uses FFmpeg's software resampler with double-precision samples, a Kaiser window (beta 12), 12 phase-shift bits, and exact rational rates. Standard uses 128 taps and cutoff 0.91; Steep uses 256 taps and cutoff 0.97. The minimum-phase option applies an additional minimum-phase conversion. These settings affect routes that resample PCM; exclusive direct PCM and DSD payload routes bypass them.
+
+The following measurements used `python tools/measure-resampler.py` with generated 2-second, 0.5-peak mono sine tones at 96 kHz, resampled to 44.1 kHz. RMS is relative to the 1 kHz output and excludes the first and last 0.25 seconds. They describe the bundled FFmpeg build and this test condition, not a complete impulse, phase, alias, or DAC measurement.
+
+| Input tone | Standard | Steep |
+| --- | ---: | ---: |
+| 10 kHz | -0.00 dB | -0.00 dB |
+| 18 kHz | +0.00 dB | -0.00 dB |
+| 20 kHz | -4.81 dB | +0.00 dB |
+| 24 kHz | -127.09 dB | -130.65 dB |
+| 30 kHz | -140.48 dB | -168.96 dB |
+
+At this rate change the standard filter rolls off earlier near 20 kHz; the steep option retains that tone while requiring more processing. The 24 and 30 kHz readings are residual output RMS, including any aliasing and numerical floor. Re-run the script with the exact FFmpeg binary used by a build to compare changes.
 - **Exclusive · DSD over PCM** sends native DSF or uncompressed DSDIFF payloads in a DoP carrier. Enable the DoP capability for the selected DAC in **Output settings**.
 - **ASIO · native DSD** opens the selected ASIO driver in one-bit DSD mode. It requires a 64-bit driver with native packed DSD buffers, the source’s clock rate, and sufficient output channels.
 

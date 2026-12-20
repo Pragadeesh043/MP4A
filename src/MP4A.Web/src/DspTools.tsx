@@ -93,6 +93,8 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
           {([['Enable DSP', 'enabled'], ['Invert polarity (180°)', 'invert'], ['Enable stereo peak limiter', 'limiter']] as const)
             .map(([label, key]) => <label key={key} className="tool-check"><input type="checkbox" checked={draft[key]}
               onChange={event => update(key, event.target.checked)} /> {label}</label>)}
+          <label className="tool-check"><input type="checkbox" checked={draft.subsonicFilter ?? false}
+            onChange={event => update('subsonicFilter', event.target.checked)} /> Remove DC and subsonic rumble (20 Hz high-pass)</label>
           {levels.map(([label, key, min, max, step]) => <label key={key}>{label} · {draft[key].toFixed(key === 'balance' ? 2 : 1)}
             <input type="range" min={min} max={max} step={step} value={draft[key]} onChange={event => update(key, Number(event.target.value))} />
           </label>)}
@@ -145,11 +147,14 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
       </div></details>
       <section className="tool-card">
         <h3>FIR convolution</h3>
+        <p>Load a mono or stereo PCM WAV impulse response. Processing applies on stereo DSP routes and follows the output sample rate. Keep the filter short for low latency and reserve headroom for boosts.</p>
         <div className="tool-actions">
           <button type="button" className="load-more" onClick={() => run('impulse')}>Load FIR WAV</button>
           <button type="button" className="load-more" disabled={!view.impulse} onClick={() => run('clearImpulse')}>Clear FIR</button>
           {view.impulse && <span>{view.impulse}</span>}
         </div>
+        {view.impulseDetails && <p>{view.impulseDetails}</p>}
+        {view.impulse && <p role="status">FIR loaded. Use the EQ response and Live Signal meters to check gain and clipping; Clear FIR restores the uncorrected signal.</p>}
       </section>
       <div className="tool-fields">
         <label>DSP preset<select value={preset} onChange={event => setPreset(event.target.value)}>

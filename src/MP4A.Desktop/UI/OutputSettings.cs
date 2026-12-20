@@ -52,7 +52,7 @@ public sealed partial class MainWindow
         {
             var saved = library.Get<OutputProfile>("output:" + device.Id);
             outputProfile = saved is not null && Enum.IsDefined(saved.VolumeMode) && saved.Volume is >= 0 and <= 100 &&
-                saved.OutputBits is 16 or 24 or 32 && saved.TargetRate >= 0
+            saved.OutputBits is 0 or 16 or 24 or 32 && saved.TargetRate >= 0
                 ? saved : new(DefaultRoute(device));
             if (!Enum.IsDefined(outputProfile.Route))
                 outputProfile = outputProfile with { Route = DefaultRoute(device) };
@@ -90,13 +90,13 @@ public sealed partial class MainWindow
     }
 
     private float DigitalVolume() => outputProfile.VolumeMode == VolumeMode.Digital ? (float)(outputVolume / 100) : 1;
-    private bool HardwareVolume => SelectedRoute != Route.NativeDsd && outputProfile.VolumeMode == VolumeMode.Hardware &&
+    private bool HardwareVolume => SelectedRoute is not (Route.NativeDsd or Route.AsioPcm) && outputProfile.VolumeMode == VolumeMode.Hardware &&
         outputDevice is { HardwareVolume: true };
 
     private void RefreshVolumeMode()
     {
         volumeEnabled = outputDevice is not null && (HardwareVolume ||
-            (SelectedRoute is Route.Binaural or Route.Downmix or Route.ExclusiveDsp && outputProfile.VolumeMode == VolumeMode.Digital));
+            (SelectedRoute is Route.Binaural or Route.Downmix or Route.ExclusiveDsp or Route.AsioPcm && outputProfile.VolumeMode == VolumeMode.Digital));
         if (HardwareVolume && outputDevice is { } device)
         {
             try
@@ -140,6 +140,27 @@ public sealed partial class MainWindow
         };
     }
 
+    private async Task<object> ProbeOutput(string id)
+    {
+        if (outputDevice?.Id != id)
+            throw new InvalidOperationException("The selected audio device changed. Refresh Output settings.");
+        return await Task.Run(() =>
+        {
+            using var enumerator = new MMDeviceEnumerator();
+            using var endpoint = enumerator.GetDevice(id);
+            using var client = endpoint.AudioClient;
+            var formats = new List<object>();
+            foreach (int rate in OutputRates.Where(rate => rate > 0))
+                foreach (int bits in new[] { 16, 24, 32 })
+                {
+                    var format = DirectFormat.Extensible(rate, 2, bits, bits, 3, floating: false);
+                    if (client.IsFormatSupported(AudioClientShareMode.Exclusive, format))
+                        formats.Add(new { rate, bits, channels = 2 });
+                }
+            return (object)new { formats, note = "Driver-reported stereo exclusive PCM formats. This probe does not verify a physical DAC clock, DoP, or ASIO support." };
+        });
+    }
+
     private async Task SelectOutput(string id)
     {
         var selected = id.Length == 0 ? outputDevices.FirstOrDefault() : outputDevices.FirstOrDefault(device => device.Id == id);
@@ -161,15 +182,15 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("The audio device changed. Reopen Output settings to reload its profile.");
         if (!Enum.IsDefined(settings.Route) || !Enum.IsDefined(settings.VolumeMode) ||
             (settings.VolumeMode == VolumeMode.Hardware && !device.HardwareVolume) ||
-            !OutputRates.Contains(settings.TargetRate) || settings.OutputBits is not (16 or 24 or 32) ||
+            !OutputRates.Contains(settings.TargetRate) || settings.OutputBits is not (0 or 16 or 24 or 32) ||
             settings.MemoryLimitMiB < RamPlaybackBudget.MinimumLimitMiB ||
             settings.MemoryLimitMiB > RamPlaybackBudget.MaximumLimitMiB ||
             settings.PauseFadeMilliseconds is < 250 or > 600)
             throw new InvalidOperationException("The output profile contains an unsupported setting.");
         if (settings.Route == Route.Dop && !settings.DopConfirmed)
             throw new InvalidOperationException("Confirm that the DAC supports DoP before saving this route.");
-        if (settings.Route == Route.NativeDsd && string.IsNullOrEmpty(settings.AsioDriver))
-            throw new InvalidOperationException("Select an installed ASIO driver for native DSD.");
+        if (settings.Route is Route.NativeDsd or Route.AsioPcm && string.IsNullOrEmpty(settings.AsioDriver))
+            throw new InvalidOperationException("Select an installed ASIO driver for this route.");
         if (settings.AsioDriver is { } driver && !(await Task.Run(AsioOut.GetDriverNames)).Contains(driver))
             throw new InvalidOperationException("The selected ASIO driver is unavailable.");
         if (!ready || outputDevice?.Id != id)

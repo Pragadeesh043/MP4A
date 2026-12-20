@@ -399,16 +399,18 @@ public sealed partial class MainWindow : Window
             return;
         int request = ++generation;
         preparingPlayback?.Cancel();
-        Stop();
         resumePosition = seconds;
         if (track is not { } selected)
+        {
+            Stop();
             return;
+        }
         if (outputDevice is not { } device)
         {
+            Stop();
             status = "Select a Windows audio output.";
             return;
         }
-        playbackRequested = play;
         using var preparation = new CancellationTokenSource();
         preparingPlayback = preparation;
         try
@@ -428,10 +430,18 @@ public sealed partial class MainWindow : Window
                 PauseFadeMilliseconds: outputProfile.PauseFadeMilliseconds, CavernAtmos: outputProfile.CavernAtmos,
                 StrictPcm: outputProfile.StrictPcm, MatrixHeadroom: outputProfile.MatrixHeadroom);
             status = options.Memory ? "Decoding track to RAM…" : "Opening audio stream…";
-            await pcmLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
-            if (request != generation || !ready)
-                return;
+            // Decode and prepare the next rate while the previous output is still playing.
+            // Exclusive endpoints are closed before opening the replacement session.
             var session = await Task.Run(() => new Playback(selected, device, route, seconds, settings, volume, options));
+            if (request != generation || !ready)
+            {
+                await Task.Run(session.Dispose);
+                return;
+            }
+            Stop();
+            playbackRequested = play;
+            try { await pcmLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token); }
+            catch { await Task.Run(session.Dispose); throw; }
             if (request != generation || !ready)
             {
                 await Task.Run(session.Dispose);
@@ -461,7 +471,7 @@ public sealed partial class MainWindow : Window
             });
             session.SetAnalysisEnabled(presentationVisible && liveSignal);
             var window = WindowNative.GetWindowHandle(this);
-            if (route is Route.NativeDsd or Route.Dop)
+            if (route is Route.NativeDsd or Route.Dop or Route.AsioPcm)
             {
                 playback = session;
                 session.Open(device, window);
@@ -536,7 +546,7 @@ public sealed partial class MainWindow : Window
         {
             InspectPlaybackHealth(session);
             healthSession = null;
-            if (session.OutputRoute is Route.NativeDsd or Route.Dop)
+            if (session.OutputRoute is Route.NativeDsd or Route.Dop or Route.AsioPcm)
                 session.Dispose();
             else
                 pcmLifecycle = ClosePcmAsync(Task.CompletedTask, session);

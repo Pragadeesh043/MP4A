@@ -374,6 +374,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .signal-plots .tool-plot figcaption { border-top: 1px solid var(--line); }
 .telemetry:not(.telemetry-compact) .signal-plots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .telemetry:not(.telemetry-compact) .signal-plots > :first-child { grid-column: 1 / -1; }
+.live-spectrogram { min-width: 0; margin: 0; border-radius: 6px; overflow: hidden; background: linear-gradient(rgb(255 255 255 / 3%), rgb(255 255 255 / 1%)); }
+.live-spectrogram figcaption { padding: 6px 10px 2px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
+.live-spectrogram canvas { display: block; width: 100%; height: 112px; background: #00030a; }
+.live-spectrogram-large canvas { height: 240px; }
 .telemetry-compact { gap: 7px; }
 .telemetry-compact .signal-plots { gap: 5px; }
 .telemetry-compact .tool-plot canvas { height: 36px; }

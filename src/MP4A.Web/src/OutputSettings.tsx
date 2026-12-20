@@ -4,16 +4,17 @@ import type { OutputConfiguration, OutputProfile } from './bridge'
 import type { Player } from './player'
 
 const routes = ['Binaural headphones', 'Stereo downmix', '7.1 device / HeSuVi', 'Exclusive · direct PCM',
-  'Exclusive · DSP / resampling', 'Exclusive · DSD over PCM', 'ASIO · native DSD']
+  'Exclusive · DSP / resampling', 'Exclusive · DSD over PCM', 'ASIO · native DSD', 'ASIO · PCM (experimental)']
 
 export function OutputSettings({ player }: { player: Player }) {
   const [data, setData] = useState<OutputConfiguration>()
   const [draft, setDraft] = useState<OutputProfile>()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
+  const [capabilities, setCapabilities] = useState<{ formats: { rate: number; bits: number; channels: number }[]; note: string }>()
 
   function load() {
-    return player.bridge.request('outputSettings', {}).then(next => { setData(next); setDraft(next.profile) })
+    return player.bridge.request('outputSettings', {}).then(next => { setData(next); setDraft(next.profile); setCapabilities(undefined) })
   }
 
   useEffect(() => {
@@ -56,6 +57,13 @@ export function OutputSettings({ player }: { player: Player }) {
     <fieldset disabled={busy || !active} className="tool-form">
       <section className="tool-card">
         <h3>Routing and volume</h3>
+        <p>{draft.route === 3 || draft.route === 5 || draft.route === 6
+          ? draft.volumeMode === 2 && active?.hardwareVolume && draft.route !== 6
+            ? 'Direct output keeps the digital samples unchanged. The volume slider requests the endpoint hardware control; verify how your DAC implements it.'
+            : 'Direct output uses fixed digital gain. Adjust listening level with your DAC or amplifier.'
+          : draft.volumeMode === 2 ? 'The app requests the endpoint hardware volume control. Your DAC may still use an external knob.'
+            : draft.volumeMode === 1 ? 'Fixed line-out uses full digital gain. Adjust listening level downstream.'
+              : 'The app changes volume digitally before output.'}</p>
         <div className="tool-fields">
           <label>Output mode<select value={draft.route} onChange={event => update('route', Number(event.target.value))}>
             {routes.map((route, index) => <option key={route} value={index}>{route}</option>)}
@@ -68,11 +76,21 @@ export function OutputSettings({ player }: { player: Player }) {
             <option value={0}>Digital volume</option><option value={1}>Fixed line-out</option>
             {active?.hardwareVolume && <option value={2}>DAC hardware volume</option>}
           </select></label>
-          <label>Native DSD ASIO driver<select value={draft.asioDriver ?? ''} onChange={event => update('asioDriver', event.target.value || null)}>
+          <label>ASIO driver<select value={draft.asioDriver ?? ''} onChange={event => update('asioDriver', event.target.value || null)}>
             <option value="">Choose a driver</option>{data.drivers.map(driver => <option key={driver}>{driver}</option>)}
           </select></label>
           <label className="tool-check"><input type="checkbox" checked={draft.dopConfirmed} onChange={event => update('dopConfirmed', event.target.checked)} /> Confirm this DAC supports DoP</label>
         </div>
+      </section>
+      <section className="tool-card"><h3>Device formats</h3>
+        <button type="button" className="load-more" disabled={busy} onClick={() => {
+          if (!active) return
+          setCapabilities(undefined)
+          void player.bridge.request('probeOutput', { id: active.id }).then(setCapabilities, error => setMessage(error.message))
+        }}>Check driver-reported PCM formats</button>
+        {capabilities && <><p>{capabilities.note}</p><p>{capabilities.formats.length
+          ? capabilities.formats.map(format => `${(format.rate / 1000).toFixed(1)} kHz / ${format.bits} bit`).join(' · ')
+          : 'No stereo exclusive PCM formats were reported.'}</p></>}
       </section>
       <section className="tool-card">
         <h3>PCM processing</h3>
@@ -81,6 +99,7 @@ export function OutputSettings({ player }: { player: Player }) {
             {data.rates.map(rate => <option value={rate} key={rate}>{rate ? rate.toLocaleString() + ' Hz' : 'Follow track'}</option>)}
           </select></label>
           <label>Exclusive DSP PCM depth<select value={draft.outputBits} onChange={event => update('outputBits', Number(event.target.value))}>
+            <option value={0}>Auto · source precision</option>
             {[16, 24, 32].map(bits => <option value={bits} key={bits}>{bits} bit</option>)}
           </select></label>
           <label>Resampler phase<select value={Number(draft.minimumPhase)} onChange={event => update('minimumPhase', event.target.value === '1')}>

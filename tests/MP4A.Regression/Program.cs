@@ -63,6 +63,26 @@ try
     new StereoDsp(48000).Apply(samples, 512, settings, 1, 0, transitions: [(next, 1257)], firstFrame: 1000);
     Check(samples.Take(514).SequenceEqual(baseline.Take(514)) && samples[514] < baseline[514],
         "gain starts at frame 257");
+    double FilteredRms(double frequency)
+    {
+        const int frames = 48000;
+        var signal = new double[frames * 2];
+        for (int frame = 0; frame < frames; frame++)
+            signal[frame * 2] = signal[frame * 2 + 1] = .25 * Math.Sin(2 * Math.PI * frequency * frame / 48000);
+        var filter = new StereoDsp(48000);
+        var rumble = DspSettings.Flat() with { SubsonicFilter = true };
+        for (int frame = 0; frame < frames; frame += 512)
+        {
+            int count = Math.Min(512, frames - frame);
+            var block = new double[count * 2];
+            Array.Copy(signal, frame * 2, block, 0, block.Length);
+            filter.Apply(block, count, rumble, 1, 0);
+            Array.Copy(block, 0, signal, frame * 2, block.Length);
+        }
+        return Math.Sqrt(signal.Skip(24000 * 2).Where((_, index) => index % 2 == 0)
+            .Select(value => value * value).Average());
+    }
+    Check(FilteredRms(5) < FilteredRms(100) / 10, "subsonic filter rejects rumble without removing bass");
     using (var playback = new Playback(first, device, Route.Downmix, 0, settings, 1,
         new PlaybackOptions(Following: [next])))
     {

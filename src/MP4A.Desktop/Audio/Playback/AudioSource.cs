@@ -113,7 +113,7 @@ internal sealed class AudioSource : IDisposable
                 prefetchToken.ThrowIfCancellationRequested();
                 track ??= nextTrack?.Invoke(previous);
                 if (track is null || (useCavern && CavernSource.Supports(track)) || track.Channels != previous.Channels || track.Layout != previous.Layout ||
-                    ((route is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.NativeDsd) && track.Rate != previous.Rate) ||
+                    ((route is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.NativeDsd or Route.AsioPcm) && track.Rate != previous.Rate) ||
                     (route == Route.Exclusive && (track.Bits != previous.Bits || track.Codec != previous.Codec)) ||
                     ((route is Route.Dop or Route.NativeDsd) && track.Bits != 1))
                     return;

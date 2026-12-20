@@ -346,6 +346,8 @@ public sealed partial class MainWindow
                 break;
             case "outputSettings":
                 return await ReadOutput();
+            case "probeOutput":
+                return await ProbeOutput(WebText(args, "id"));
             case "selectOutput":
                 await SelectOutput(WebText(args, "id"));
                 break;

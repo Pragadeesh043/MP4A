@@ -91,6 +91,7 @@ export type Commands = {
   theme: { args: { dark: boolean }; result: null }
   desktop: { args: { action: DesktopAction }; result: null }
   outputSettings: { args: Record<string, never>; result: OutputConfiguration }
+  probeOutput: { args: { id: string }; result: { formats: { rate: number; bits: number; channels: number }[]; note: string } }
   selectOutput: { args: { id: string }; result: null }
   saveOutput: { args: { id: string; profile: OutputProfile }; result: null }
   librarySettings: { args: Record<string, never>; result: LibrarySettings }

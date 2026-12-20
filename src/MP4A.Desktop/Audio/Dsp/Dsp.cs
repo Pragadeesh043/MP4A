@@ -22,6 +22,7 @@ internal sealed record DspSettings(bool Enabled, double Preamp, double Bass, dou
     public bool Limiter { get; init; }
     public string? GraphicPreset { get; init; }
     public string? ImpulsePath { get; init; }
+    public bool SubsonicFilter { get; init; }
     internal GraphicEqPreset? Curve => GraphicEqPreset.Find(GraphicPreset);
     internal bool PresetPeakProtection => Curve is { IsFlat: false };
     internal double PresetTrimDb => Curve?.TrimDb ?? 0;
@@ -37,6 +38,8 @@ internal sealed record DspSettings(bool Enabled, double Preamp, double Bass, dou
         var filters = new List<Filter>();
         if (Bass != 0)
             filters.Add(Filter.Create(rate, 85, Bass, .7071, FilterShape.LowShelf));
+        if (SubsonicFilter)
+            filters.Add(Filter.Create(rate, 20, 0, .7071067811865476, FilterShape.HighPass));
         foreach (var band in Parametric.Where(b => b.Active && (b.Channel == EqChannel.Both || b.Channel == channel)))
             filters.Add(Filter.Create(rate, band.Frequency, band.Gain, band.Q, band.Shape));
         for (int i = 0; i < Centers.Length; i++)

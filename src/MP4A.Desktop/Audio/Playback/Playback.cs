@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using System.Runtime.ExceptionServices;
@@ -8,7 +9,7 @@ using NAudio.Wave;
 
 namespace Soundroom;
 
-internal enum Route { Binaural, Downmix, Cable, Exclusive, ExclusiveDsp, Dop, NativeDsd }
+internal enum Route { Binaural, Downmix, Cable, Exclusive, ExclusiveDsp, Dop, NativeDsd, AsioPcm }
 internal sealed record OutputDevice(string Id, string Name, int Rate, int Channels, bool HardwareVolume = false, int MixBits = 32)
 {
     public override string ToString() => Name;
@@ -67,6 +68,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
     private Exception? decoderFailure;
     private int completed, stopping, underruns;
     private long missingFrames;
+    private double processingLoad;
     private Signal? producedSignal;
     private readonly double offset;
     private readonly int rate;
@@ -89,14 +91,15 @@ internal sealed class Playback : IWaveProvider, IDisposable
         consumedTrack = track;
         Device = device;
         MinimumPhase = options.MinimumPhase;
-        asioDriver = route == Route.NativeDsd ? options.AsioDriver ??
-            throw new InvalidOperationException("Select a DSD-capable ASIO driver in Output settings.") : null;
-        exclusive = route is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.NativeDsd;
+        asioDriver = route is Route.NativeDsd or Route.AsioPcm ? options.AsioDriver ??
+            throw new InvalidOperationException("Select an ASIO driver in Output settings.") : null;
+        exclusive = route is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.NativeDsd or Route.AsioPcm;
         dop = route is Route.Dop or Route.NativeDsd;
         rate = dop ? DsdReader.CarrierRate(track, nativeAsio: route == Route.NativeDsd) : route switch
         {
             Route.Exclusive => track.Rate,
             Route.ExclusiveDsp => options.TargetRate > 0 ? options.TargetRate : track.Rate,
+            Route.AsioPcm => options.TargetRate > 0 ? options.TargetRate : track.Rate,
             Route.Binaural => 48000,
             _ => device.Rate
         };
@@ -115,14 +118,15 @@ internal sealed class Playback : IWaveProvider, IDisposable
         OutputChannels = route == Route.Cable ? Speakers.Surround71 :
             route == Route.Exclusive || dop ? SourceChannels : ["L", "R"];
         mapping = SourceChannels.Select(channel => Array.IndexOf(OutputChannels, channel)).ToArray();
-        if (asioDriver is not null)
+        if (route == Route.NativeDsd)
             direct = new(new WaveFormat(rate, 24, track.Channels), 24, "s24le");
-        else if (exclusive)
+        else if (exclusive && route != Route.AsioPcm)
         {
             using var enumerator = new MMDeviceEnumerator();
             using var endpoint = enumerator.GetDevice(device.Id);
             using var client = endpoint.AudioClient;
-            var request = route == Route.ExclusiveDsp ? track with { Codec = "pcm_s24le", Bits = options.OutputBits, Channels = 2 } : track;
+            int requestedBits = options.OutputBits == 0 ? Math.Clamp(track.Bits, 16, 32) : options.OutputBits;
+            var request = route == Route.ExclusiveDsp ? track with { Codec = "pcm_s24le", Bits = requestedBits, Channels = 2 } : track;
             if (dop)
                 request = track with { Codec = "pcm_s24le", Bits = 24 };
             direct = DirectFormat.Match(client, request, rate, route == Route.ExclusiveDsp ? ["FL", "FR"] : OutputChannels);
@@ -176,6 +180,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
     }
     internal long MissingFrames => Interlocked.Read(ref missingFrames);
     public int Underruns => Volatile.Read(ref underruns);
+    public double ProcessingLoad => Volatile.Read(ref processingLoad);
     internal int StartupEmptyBuffers => output is PcmWasapiOut pcm ? pcm.StartupEmptyBuffers : 0;
     internal int EmptyDeviceBuffers => output is PcmWasapiOut pcm ? pcm.EmptyDeviceBuffers : 0;
 
@@ -207,7 +212,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
     internal string? AsioDriver => asioDriver;
     internal bool MinimumPhase { get; }
     internal string? ImpulsePath { get; }
-    internal bool IsProcessed => route is Route.Binaural or Route.Downmix or Route.ExclusiveDsp;
+    internal bool IsProcessed => route is Route.Binaural or Route.Downmix or Route.ExclusiveDsp or Route.AsioPcm;
     internal double? ReadAsioSampleRate() => (output as AsioDsdOut)?.DriverSampleRate();
     public event EventHandler<StoppedEventArgs>? Stopped;
 
@@ -246,13 +251,28 @@ internal sealed class Playback : IWaveProvider, IDisposable
 
     public void Open(OutputDevice device, IntPtr window = default)
     {
-        if (asioDriver is not null)
+        if (route == Route.NativeDsd)
         {
-            output = new AsioDsdOut(asioDriver, window);
+            output = new AsioDsdOut(asioDriver!, window);
             output.PlaybackStopped += OutputStopped;
             output.Init(this);
             StartProducer();
             return;
+        }
+        if (route == Route.AsioPcm)
+        {
+            var asio = new AsioOut(asioDriver!);
+            try
+            {
+                if (!asio.IsSampleRateSupported(rate))
+                    throw new NotSupportedException($"The ASIO driver does not support {rate:N0} Hz PCM.");
+                output = asio;
+                asio.PlaybackStopped += OutputStopped;
+                asio.Init(this);
+                StartProducer();
+                return;
+            }
+            catch { asio.Dispose(); output = null; throw; }
         }
         if (!dop)
         {
@@ -401,8 +421,16 @@ internal sealed class Playback : IWaveProvider, IDisposable
                     continue;
                 }
                 block.Transitions.Clear();
+                long started = Stopwatch.GetTimestamp();
                 if (!Fill(block.Transitions, publishEveryBlock: false))
                     break;
+                double elapsed = Stopwatch.GetElapsedTime(started).TotalSeconds;
+                double blockDuration = (double)remaining / WaveFormat.BlockAlign / rate;
+                if (blockDuration > 0)
+                {
+                    double previous = Volatile.Read(ref processingLoad);
+                    Volatile.Write(ref processingLoad, previous * .9 + Math.Min(10, elapsed / blockDuration) * .1);
+                }
                 Buffer.BlockCopy(IsRaw ? input : packed, 0, block.Data, 0, remaining);
                 block.Length = remaining;
                 block.Signal = producedSignal;

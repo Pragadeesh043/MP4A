@@ -16,10 +16,10 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
         void Add(string name, string summary, string detail) => stages.Add(new(name, summary, detail));
         var mode = route.Mode;
         bool native = mode == Route.NativeDsd, dop = mode == Route.Dop;
-        bool exclusive = mode is Route.Exclusive or Route.ExclusiveDsp or Route.Dop;
+        bool exclusive = mode is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.AsioPcm;
         bool directPcm = mode == Route.Exclusive;
         bool payload = native || dop;
-        bool processed = mode is Route.Binaural or Route.Downmix or Route.ExclusiveDsp;
+        bool processed = mode is Route.Binaural or Route.Downmix or Route.ExclusiveDsp or Route.AsioPcm;
         var settings = processing.Controls.Dsp;
         string sourceBits = track.Bits > 0 ? $"{track.Bits}-bit source" : "Source bit depth unspecified";
         Add("Source", track.Summary, $"{track.Title} · {sourceBits}\nChannels: {string.Join(", ", route.InputChannels)}");
@@ -68,6 +68,7 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
             if (peq > 0) filters.Add($"{peq} parametric bands");
             if (geq > 0) filters.Add($"{geq} graphic bands");
             if (settings.Bass != 0) filters.Add($"Bass shelf {Db(settings.Bass)}");
+            if (settings.SubsonicFilter) filters.Add("20 Hz subsonic high-pass");
             if (settings.Width != 100) filters.Add($"Stereo width {settings.Width:0}%");
             if (settings.Crossfeed != 0) filters.Add($"Crossfeed {settings.Crossfeed:0}%");
             if (settings.Balance != 0) filters.Add($"Balance {settings.Balance * 100:+0;-0}%");
@@ -110,9 +111,10 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
             Add("Output encoding", output, quantization);
         }
 
-        string driver = native ? "ASIO native DSD" : exclusive ? "WASAPI exclusive" : "WASAPI shared";
+        string driver = native ? "ASIO native DSD" : mode == Route.AsioPcm ? "ASIO PCM" : exclusive ? "WASAPI exclusive" : "WASAPI shared";
         Add("Output driver", driver, native
             ? $"The selected ASIO driver accepted the one-bit mode and reported the requested DSD clock. {route.AsioDriver}"
+            : mode == Route.AsioPcm ? $"The selected ASIO driver accepted stereo floating-point PCM at {Rate(route.Rate)}. {route.AsioDriver}"
             : exclusive
                 ? $"Windows accepted {output}{container} with {route.OutputChannels.Length} channels in exclusive mode."
                 : $"Submitted {output} / {route.OutputChannels.Length} ch. Windows mix: {Rate(route.Device.Rate)} / {route.Device.MixBits}-bit / {route.Device.Channels} ch.");

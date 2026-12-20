@@ -44,12 +44,13 @@ export type Dsp = {
   invert: boolean; dither: number; normalization: number; headroom: number; limiter: boolean
   parametric: EqBand[]; graphic: number[]
   graphicPreset?: string | null
+  subsonicFilter?: boolean
 }
 export type GraphicEqPreset = {
   id: string; label: string; gains: number[]; trimDb: number; isFlat: boolean; telephone: boolean
 }
 export type DspView = {
-  settings: Dsp; impulse: string | null; presets: string[]; curvePresets: GraphicEqPreset[]
+  settings: Dsp; impulse: string | null; impulseDetails?: string | null; presets: string[]; curvePresets: GraphicEqPreset[]
   left: number[]; right: number[]; bypassed: boolean
 }
 export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'impulse' | 'clearImpulse'
@@ -59,6 +60,7 @@ export type LiveSignal = {
   source: Meter[]; output: Meter[]; waveform: number[]; waveChannel: number; truePeak: number | null
   lufs: number | null; correlation: number | null; phase: { side: number; mid: number }[] | null
   limiterReductionDb: number | null; spectrum: number[]; sourceChannels: string[]; outputChannels: string[]
+  processingLoad?: number
 }
 export type SignalReport = {
   report: { verdict: string; exactAtOutput: boolean; explanation: string; outputSummary: string
