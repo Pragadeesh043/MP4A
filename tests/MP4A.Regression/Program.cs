@@ -83,6 +83,14 @@ try
             .Select(value => value * value).Average());
     }
     Check(FilteredRms(5) < FilteredRms(100) / 10, "subsonic filter rejects rumble without removing bass");
+    var antiPhase = Enumerable.Range(0, 512).SelectMany(_ => new[] { .95, -.95 }).ToArray();
+    foreach (double width in new[] { 100d, 120d, 200d })
+    {
+        var wide = antiPhase.ToArray();
+        new StereoDsp(48000).Apply(wide, 512, DspSettings.Flat() with { Width = width }, 1, 0);
+        Check(wide.Max(Math.Abs) <= 1 && (width != 100 || wide.SequenceEqual(antiPhase)),
+            $"stereo width {width:0}% preserves digital headroom");
+    }
     using (var playback = new Playback(first, device, Route.Downmix, 0, settings, 1,
         new PlaybackOptions(Following: [next])))
     {

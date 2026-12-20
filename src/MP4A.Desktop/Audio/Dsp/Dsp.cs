@@ -222,6 +222,9 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
         private readonly double[] delayLeft = new double[Math.Max(1, rate * 3 / 10000)], delayRight = new double[Math.Max(1, rate * 3 / 10000)];
         private readonly double lowPass = 1 - Math.Exp(-2 * Math.PI * 700 / rate);
         private readonly double gain = Math.Pow(10, (settings.Preamp + settings.PresetTrimDb) / 20) * (settings.Invert ? -1 : 1);
+        // Side gain above unity can exceed 0 dBFS even with full-scale-safe input.
+        // Keep the width matrix linear and leave the 100% path bit-identical.
+        private readonly double widthHeadroom = 1 / Math.Max(1, settings.Width / 100);
         private int delayPosition;
         private double lowLeft, lowRight;
 
@@ -234,8 +237,8 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             for (int i = 0; i < right.Length; i++)
                 r = right[i].Apply(r);
             double mid = (l + r) * .5, side = (l - r) * settings.Width / 200;
-            l = mid + side;
-            r = mid - side;
+            l = (mid + side) * widthHeadroom;
+            r = (mid - side) * widthHeadroom;
             lowLeft += lowPass * (l - lowLeft);
             lowRight += lowPass * (r - lowRight);
             double amount = settings.Crossfeed / 200;

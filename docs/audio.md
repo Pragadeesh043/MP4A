@@ -24,6 +24,7 @@ Now Playing and the library share stored thumbnails from embedded covers or fold
   Discrete 5.1.4 and 7.1.4 PCM with a declared speaker layout render the four height channels as overhead virtual speakers.
   The HRTF response continues across compatible gapless tracks and finishes when the playback stream ends.
 - **Stereo downmix** folds the source to two channels and applies the headphone DSP chain.
+  Stereo width above 100% reserves enough gain to prevent the width matrix alone from pushing a full-scale stereo source past 0 dBFS. EQ, preamp, and other gain boosts may still need additional headroom or the peak limiter.
 - **7.1 device / HeSuVi** sends mapped channels to an eight-channel Windows endpoint. It leaves spatial processing and volume to the external chain.
 - **Exclusive · direct PCM** negotiates a WASAPI format at the track’s rate and preserves the decoded integer samples during playback. Pause and resume apply 6 ms boundary fades. It rejects devices that lack a compatible format. The inspector shows the valid bits and any wider transport container.
 - **Exclusive · DSP / resampling** applies processing in double precision, uses the requested PCM rate and precision, then quantizes to the negotiated output format.

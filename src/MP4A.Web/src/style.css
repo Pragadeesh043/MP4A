@@ -105,6 +105,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .settings-credit { display: grid; justify-items: start; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .settings-credit h3 { font-size: 16px; font-weight: 675; }
 .settings-credit a + h3 { margin-top: 8px; }
+.audio-guide { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.audio-guide > div { padding: 10px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--hover); }
+.audio-guide h3 { font-size: 13px; font-weight: 680; }
+.audio-guide p { margin-top: 3px; color: var(--muted); font-size: 12px; line-height: 1.45; }
 .home-playlists { margin: 20px 0; }
 .home-playlists h2 { margin-bottom: 10px; font-size: var(--type-section); font-weight: 650; }
 .home-playlist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(135px, 170px)); gap: 16px; }
@@ -318,10 +322,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .full-header .tool-actions { justify-content: flex-end; flex-wrap: nowrap; }
 .full-brand { display: flex; align-items: center; gap: 12px; font-size: 17px; }
 .full-brand .icon-button { background: var(--hover); }
-.full-content { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(240px, 1.12fr); gap: clamp(24px, 5vw, 90px); width: 100%; min-height: 0; padding-block: clamp(14px, 3.5vh, 42px); padding-inline: max(clamp(22px, 4.5vw, 62px), calc((100% - 1256px) / 2)); overflow: auto; }
+.full-content { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(240px, 1.12fr); gap: clamp(24px, 5vw, 90px); width: 100%; min-height: 0; padding-block: clamp(10px, 2vh, 26px); padding-inline: max(clamp(22px, 4.5vw, 62px), calc((100% - 1256px) / 2)); overflow: hidden; }
 .full-transport { display: grid; align-content: center; justify-items: center; gap: 9px; min-width: 0; }
 .full-transport > :not(.full-art) { position: relative; z-index: 1; }
-.full-art { position: relative; isolation: isolate; width: min(100%, 450px, 49vh); border-radius: 19px; box-shadow: 0 18px 30px #0008; }
+.full-art { position: relative; isolation: isolate; width: min(100%, 450px, 44dvh); border-radius: 19px; box-shadow: 0 18px 30px #0008; }
 .full-art .artwork { border: 1px solid var(--line); border-radius: inherit; }
 .full-title { text-align: center; width: 100%; }
 .full-title h1 { font-weight: 700; font-size: clamp(23px, 3.3vw, 37px); line-height: 1.1; letter-spacing: -0.055em; overflow-wrap: anywhere; }
@@ -333,7 +337,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   min-width: 0;
-  min-height: min(430px, 65dvh);
+  min-height: 0;
 }
 .player-tab-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-bottom: 1px solid var(--line); }
 .player-tab-list button { padding: 13px 4px; color: var(--muted); border-bottom: 1px solid transparent; font-weight: 650; }
@@ -370,13 +374,20 @@ button:disabled { cursor: default; opacity: 0.45; }
 .full-transport .signal-chain { margin-top: 5px; padding-inline: 11px; box-shadow: 0 0 22px color-mix(in srgb, var(--signal-accent) 18%, transparent); }
 .telemetry { display: grid; gap: 11px; min-width: 0; }
 .signal-plots { display: grid; gap: 7px; min-width: 0; }
-.signal-plots .tool-plot { border: 0; border-radius: 6px; background: linear-gradient(rgb(255 255 255 / 4%), rgb(255 255 255 / 1%)); }
+.signal-plots .tool-plot { overflow: visible; border: 0; border-radius: 6px; background: linear-gradient(rgb(255 255 255 / 4%), rgb(255 255 255 / 1%)); }
 .signal-plots .tool-plot figcaption { border-top: 1px solid var(--line); }
 .telemetry:not(.telemetry-compact) .signal-plots { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .telemetry:not(.telemetry-compact) .signal-plots > :first-child { grid-column: 1 / -1; }
-.live-spectrogram { min-width: 0; margin: 0; border-radius: 6px; overflow: hidden; background: linear-gradient(rgb(255 255 255 / 3%), rgb(255 255 255 / 1%)); }
+.live-spectrogram { min-width: 0; margin: 0; border-radius: 6px; background: linear-gradient(rgb(255 255 255 / 3%), rgb(255 255 255 / 1%)); }
 .live-spectrogram figcaption { padding: 6px 10px 2px; color: var(--muted); font-size: 11px; border-top: 1px solid var(--line); }
-.live-spectrogram canvas { display: block; width: 100%; height: 112px; background: #00030a; }
+.live-spectrogram canvas { display: block; width: 100%; height: 112px; border-radius: 0 0 6px 6px; background: #00030a; }
+.help-tip { position: relative; display: inline-flex; vertical-align: middle; margin-inline-start: 4px; }
+.help-tip:has(button:hover), .help-tip:focus-within { z-index: 10; }
+.help-tip button { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; color: var(--muted); }
+.help-tip button:hover, .help-tip button:focus-visible { color: var(--ink); background: var(--hover); }
+.help-tip-popup { position: absolute; z-index: 10; top: calc(100% + 5px); left: 0; width: min(235px, 72vw); padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised); box-shadow: var(--shadow); color: var(--ink); font-size: 12px; font-weight: 400; line-height: 1.4; text-align: left; pointer-events: none; }
+.telemetry-readouts > div:last-child .help-tip-popup { left: auto; right: 0; }
+.telemetry-readouts .help-tip-popup { top: auto; bottom: calc(100% + 5px); }
 .live-spectrogram-large canvas { height: 240px; }
 .telemetry-compact { gap: 7px; }
 .telemetry-compact .signal-plots { gap: 5px; }
@@ -491,7 +502,8 @@ button:disabled { cursor: default; opacity: 0.45; }
 }
 
 @media (max-width: 540px) {
-  .full-content { display: block; }
+  .full-content { display: block; overflow: auto; }
+  .audio-guide { grid-template-columns: 1fr; }
   .player-tabs { min-height: min(430px, 65dvh); height: auto; margin-top: 22px; }
   .player-tabs:has(.telemetry) { height: auto; grid-template-rows: auto auto; }
   .player-tabs .telemetry .tool-plot canvas { height: 95px; }
@@ -501,6 +513,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   .dock-actions .volume .range { display: block; }
   .dock-actions { gap: 0; }
   .dock-actions .icon-button { width: 44px; }
+}
+
+@media (min-width: 541px) and (max-height: 760px) {
+  .full-art { width: min(100%, 450px, 37dvh); }
+  .full-content { padding-block: 8px; }
+  .full-transport { gap: 6px; }
+  .player-tabs .tool-plot canvas { height: 88px; }
+  .player-tabs .live-spectrogram canvas { height: 88px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

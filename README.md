@@ -4,6 +4,8 @@
 
 [**Download for Windows 11 x64**](https://github.com/Pragadeesh043/MP4A/releases/latest) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Pragadeesh043/MP4A/issues) · [Privacy policy](PRIVACY.md)
 
+Development builds on the `developement` branch include experimental audio features that are not yet part of the latest public release. See [the v1.0.11 test-build notes](docs/v1.0.11-test-build.md) before trying them.
+
 ![Discover album carousel](Screenshots/Screenshot%202026-12-13%20090156.png)
 
 ## Features
@@ -13,7 +15,7 @@
 - **Import and browse.** Add folders or individual files from **Settings**. Tracks appear in playable batches during a folder scan, and Browse loads 256px thumbnails as they come into view. Review import results, retry failed files, and resume an interrupted track after its music source reconnects.
 - **Library-only corrections.** Edit tags and artwork in Track Details. Corrections survive rescans, can be reverted, and leave the source files untouched.
 - **Reset library.** Use **Settings → Reset library…** to clear the local catalog and artwork cache, listening history, queue, playlists, and remembered folders. The confirmation explains what is cleared. Your original audio files, output preferences, and custom EQ presets are preserved.
-- **Discover Cover Flow.** Discover reshuffles albums on entry. Click a cover to open its album, or use the arrow keys when a cover has focus. The featured album gives the carousel its own glow, and reduced motion turns off automatic rotation and drift.
+- **Discover Cover Flow.** Discover reshuffles albums on entry. Click a cover to open its album, or use the arrow keys when a cover has focus. The caption shows only the album name; reduced motion turns off automatic rotation and drift.
 - **Playlists.** Create named playlists, add the current track from either player view, and remove entries or delete a playlist. Your playlists appear on Discover and in the sidebar. The Playlists view imports and exports UTF-8 `.m3u` and `.m3u8` files containing local audio paths.
 - **Search and filters.** Press `Ctrl+K` to search the current view by title, artist, album, or metadata tags. Open **Library tools** for filters including codec, sample rate, bit depth, genre, rating, and play count.
 - **Up Next.** Add, play, or remove manually queued tracks. When the manual queue is empty and Shuffle is on, select one of the next five entries to play it now and continue from that point in the shuffle order. **Repeat One** loops the current song and still lets you skip manually.
@@ -31,18 +33,18 @@
 ### Headphone DSP & Acoustic Processing
 
 - **Equalization.** Preview 16 graphic EQ curves, including Flat, Warm and Bright Tilt, Telephone, and V, M, W, and U. **Apply DSP** commits the curve with its preset trim and peak protection. Build a parametric EQ with up to 64 bands, adjustable frequency, gain, and Q, eight filter shapes, and separate L/R response curves. Import AutoEQ or compatible Equalizer APO presets.
-- **Headphone and stereo controls.** Adjust crossfeed, preamp, bass shelf, stereo width, balance, and polarity. Load mono or stereo PCM WAV impulses for FIR convolution.
+- **Headphone and stereo controls.** Adjust crossfeed, preamp, bass shelf, stereo width, balance, and polarity. Width settings above 100% reserve headroom for the wider stereo signal. Load mono or stereo PCM WAV impulses for FIR convolution.
 - **Loudness and presets.** Apply track or album ReplayGain or R128 normalization with adjustable headroom and stereo true-peak brickwall limiting. Save and recall your own DSP presets.
 
 ### Real-Time Signal Inspection
 
-- **Plots and meters.** View a live waveform oscilloscope, FFT spectrum analyzer, and stereo phase scope. Monitor per-channel peak levels in dBFS, including L/R, with peak hold, plus `LUFS-M`, **True Peak** in dBTP, and stereo **Correlation**.
+- **Plots and meters.** View a live waveform oscilloscope, FFT spectrum analyzer, time-scrolling spectrogram, and stereo phase scope. Monitor per-channel peak levels in dBFS, including L/R, with peak hold, plus `LUFS-M`, **True Peak** in dBTP, and stereo **Correlation**. Hover over or focus the small help icons for plain-language explanations.
 - **Diagnostics.** Inspect source and output peak, RMS, and clipping, plus limiter gain reduction. Raw DSD routes show transport details.
 
 ### Now Playing, Lyrics & Metadata
 
 - **Now Playing.** Expand the player for a dithered backdrop drawn from album art. While music plays, the main interface takes on a tint from the playing track’s artwork. Follow time-synced lyrics from embedded tags or a matching `.lrc` file, and select a line to seek.
-- **Settings.** Open Settings from the sidebar to find the installed build version, GitHub links, and shortcuts to output settings, DSP, and the keyboard reference.
+- **Settings.** Open Settings from the sidebar to find the installed build version, GitHub links, audio feature explanations, and shortcuts to output settings, DSP, and the keyboard reference.
 - **Taskbar widget (experimental).** Choose **Settings → Show taskbar widget** for a compact rounded black controller with album art and previous, play/pause, and next buttons. It appears in an available slot on the left half of the Windows 11 taskbar. Use **Hide taskbar widget** to remove it. Placement depends on the taskbar layout and available space.
 - **Track Info.** See format, sample rate, bit depth, channels, bitrate, and duration. Open file details for the path, container, size, tags, and rating. View full-size artwork and local PDF booklets.
 - **File analysis.** Scan tracks or editions for loudness and ReplayGain. Track scans also report true peak, estimated dynamic range, spectral cutoff checks, and file integrity via FLAC PCM MD5 verification or a SHA-256 hash.

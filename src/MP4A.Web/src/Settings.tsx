@@ -8,6 +8,19 @@ const repository = 'https://github.com/Pragadeesh043/MP4A'
 const cavernRepository = 'https://github.com/VoidXH/Cavern'
 const links = [['Repository', 'repository', ''], ['Releases', 'releases', '/releases'], ['Issues', 'issues', '/issues']] as const
 const libraryActions = [['Add files', 'addFiles'], ['Add folder', 'watchFolder']] as const
+const audioGuide = [
+  ['Shared output', 'Windows mixes MP4A with other apps. Use this for everyday playback and virtual audio cables.'],
+  ['Exclusive direct PCM', 'MP4A sends decoded samples straight to the selected Windows device at the track rate. DSP and app volume are bypassed.'],
+  ['Exclusive DSP', 'MP4A can adjust EQ, volume, or sample rate before sending audio exclusively to the device.'],
+  ['ASIO PCM', 'An alternate driver route for stereo PCM. Availability and supported rates depend on your installed ASIO driver.'],
+  ['DSD and DoP', 'DSD needs a compatible DAC. DoP carries DSD inside a PCM-shaped stream; playing ordinary PCM does not verify DoP.'],
+  ['Binaural and Cavern', 'Binaural turns supported surround sound into headphone stereo. Cavern can render supported local Dolby Digital Plus Atmos objects live.'],
+  ['Equalizer and stereo width', 'EQ changes tonal balance. Width above 100% increases stereo separation and now reserves headroom to avoid width-only clipping.'],
+  ['Crossfeed and FIR', 'Crossfeed blends some sound between ears. An FIR file can apply a filter you obtained elsewhere; MP4A does not measure a room.'],
+  ['Resampling and dither', 'Resampling changes the output rate when needed. Dither can reduce low-level artifacts when processed audio is converted to integer PCM.'],
+  ['Limiter and headroom', 'Headroom leaves room for processing boosts. The optional limiter catches peaks that might otherwise exceed the output ceiling.'],
+  ['Live Signal', 'Waveform, spectrum, spectrogram, meters, loudness, true peak, and correlation show the signal MP4A is processing; they do not measure your DAC or ears.'],
+] as const
 
 export function Settings({ player, notify, open, desktopAction }: {
   player: Player; notify: Notify; open: (tool: 'Output settings' | 'DSP' | 'Keyboard shortcuts') => void
@@ -83,6 +96,11 @@ export function Settings({ player, notify, open, desktopAction }: {
         </button>
       </div>
       {widgetMessage && <p role="status">{widgetMessage}</p>}
+    </section>
+    <section className="tool-card" aria-labelledby="audio-guide-title">
+      <h2 id="audio-guide-title">Audio features explained</h2>
+      <div className="audio-guide">{audioGuide.map(([title, description]) =>
+        <div key={title}><h3>{title}</h3><p>{description}</p></div>)}</div>
     </section>
   </section>
 }

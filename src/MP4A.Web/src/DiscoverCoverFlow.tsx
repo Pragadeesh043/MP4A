@@ -138,7 +138,7 @@ function CoverFlow({ bridge, count, initial, open }: {
     <div className="cover-flow-caption" aria-live={focused ? 'polite' : 'off'}>
       <AnimatePresence initial={false}>
         {album && <motion.h2 key={album.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          transition={{ duration: duration / 2 }}>{album.title} · {active + 1} of {count}</motion.h2>}
+          transition={{ duration: duration / 2 }}>{album.title}</motion.h2>}
       </AnimatePresence>
     </div>
   </section>
