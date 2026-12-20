@@ -4,7 +4,13 @@
 
 [**Download for Windows 11 x64**](https://github.com/Pragadeesh043/MP4A/releases/latest) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Pragadeesh043/MP4A/issues) · [Privacy policy](PRIVACY.md)
 
-Development builds on the `developement` branch include experimental audio features that are not yet part of the latest public release. See [the v1.0.11 test-build notes](docs/v1.0.11-test-build.md) before trying them.
+v1.0.11 adds audio output tools, a live spectrogram, and clearer player guidance. See the [changelog](CHANGELOG.md) and [audio notes](docs/audio.md) for details.
+
+### Technology
+
+![Platform: Windows 11 x64](https://img.shields.io/badge/Platform-Windows_11_x64-2563eb) ![Desktop: C%23 and WinUI](https://img.shields.io/badge/Desktop-C%23_%2B_WinUI-7c3aed) ![Interface: React and WebView2](https://img.shields.io/badge/Interface-React_%2B_WebView2-06b6d4)
+
+![Audio: FFmpeg](https://img.shields.io/badge/Decoding-FFmpeg-16a34a) ![Audio: WASAPI and ASIO](https://img.shields.io/badge/Output-WASAPI_%2B_ASIO-f97316) ![Audio: Cavern](https://img.shields.io/badge/Atmos-Cavern-e11d48)
 
 ![Discover album carousel](Screenshots/Screenshot%202026-12-13%20090156.png)
 

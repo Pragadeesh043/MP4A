@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.0.11
+
+### Audio and playback
+
+- Add an experimental stereo ASIO PCM route and an output format probe for supported exclusive PCM rates and depths.
+- Add an optional 20 Hz subsonic filter, validate FIR impulse files before use, and show processing load in Live Signal.
+- Reserve proportional headroom when stereo width exceeds 100%, preventing width-only clipping. The popping heard during testing was no longer present in the user's follow-up test.
+- Document resampler behavior and a reproducible tone measurement.
+
+### Player interface
+
+- Add a scrolling spectrogram to Now Playing and Signal Inspector with a blue, cyan, green, yellow, and red intensity scale.
+- Show only the album name beneath the Discover carousel.
+- Keep the desktop Now Playing page within the window while allowing the signal panel to scroll internally.
+- Add short, accessible explanations to Live Signal and a plain-language audio guide in Settings.
+
+### Verification notes
+
+- Web and desktop builds, desktop bridge checks, and the DSP width regression check passed during development.
+- ASIO PCM, device switching, FIR import, and the final Now Playing layout still require hands-on checks on representative hardware before Store submission.
+
+
 ## v1.0.10 — release candidate
 
 Changes since the v1.0.9 release source (`19db924`). Installed upgrade and rollback must pass before release.
