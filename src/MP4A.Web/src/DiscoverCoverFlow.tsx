@@ -129,7 +129,7 @@ function CoverFlow({ bridge, count, initial, open }: {
           data-wrapped={count > 5 || wrap > 0 || undefined}
           style={{ '--distance': distance, '--angle': Math.sign(distance) * -32,
             '--depth': Math.abs(distance), zIndex: count - Math.abs(distance) } as CSSProperties}
-          aria-label={'Open album ' + item.title} aria-current={centered || undefined}
+          aria-label={'Open album ' + item.title + ', ' + (position + 1) + ' of ' + count} aria-current={centered || undefined}
           tabIndex={centered ? 0 : -1} onClick={() => open(item)}>
           <Artwork src={item.artwork} preview={item.artworkPreview} loading="eager" />
         </button>
@@ -138,7 +138,7 @@ function CoverFlow({ bridge, count, initial, open }: {
     <div className="cover-flow-caption" aria-live={focused ? 'polite' : 'off'}>
       <AnimatePresence initial={false}>
         {album && <motion.h2 key={album.id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          transition={{ duration: duration / 2 }}>{album.title}</motion.h2>}
+          transition={{ duration: duration / 2 }}>{album.title} · {active + 1} of {count}</motion.h2>}
       </AnimatePresence>
     </div>
   </section>

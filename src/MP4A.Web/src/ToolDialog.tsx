@@ -8,8 +8,13 @@ export function ToolDialog({ title, close, children, compact }: { title: string;
   const startedOutside = useRef(false)
   useEffect(() => {
     const element = dialog.current
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null
     element?.showModal()
-    return () => { element?.close() }
+    element?.querySelector<HTMLElement>('input, select, textarea, button:not([disabled]), [tabindex="0"]')?.focus()
+    return () => {
+      element?.close()
+      if (opener?.isConnected) opener.focus()
+    }
   }, [])
   function outside(element: HTMLDialogElement, x: number, y: number) {
     const { left, right, top, bottom } = element.getBoundingClientRect()
