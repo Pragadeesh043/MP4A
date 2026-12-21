@@ -29,7 +29,7 @@ Place both Windows x64 FFmpeg executables in `.tools\ffmpeg`, pass `-FFmpegDirec
 
 At runtime MP4A checks `Tools\FFmpeg` beside the running app, the folder saved in FFmpeg setup, `%LOCALAPPDATA%\MP4A\Tools\FFmpeg`, and then absolute directories on `PATH` in order. The first directory containing both executables supplies the pair. In NSIS and MSIX installs the packaged pair takes precedence.
 
-Run `./packaging/Test-FFmpeg.ps1 -Directory <ffmpeg-folder>` to check the tools and release decoder requirements. When playback fails, MP4A shows a short message in the player and writes the FFmpeg executable, exit code, and stderr to `Logs\Soundroom.log` in the active profile. Press Next to continue from a failed track.
+Run `./packaging/Test-FFmpeg.ps1 -Directory <ffmpeg-folder>` to check the tools and release decoder requirements. Playback errors display a short message in the player. The local `Logs\Soundroom.log` records the operation, exception type and HRESULT for exception entries. Review existing and rotated logs before sharing, since older builds recorded raw exception details. Press Next to continue from a failed track.
 
 Optionally put `sacd_extract.exe` in `.tools\sacd` for development. See the [setup guide](../README.md) and [release checklist](release.md).
 

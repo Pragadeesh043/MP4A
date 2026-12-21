@@ -5,6 +5,16 @@ Environment.SetEnvironmentVariable("MP4A_DATA_DIRECTORY", root.FullName);
 Media.FFmpegFolder = Path.GetFullPath(args[0]);
 try
 {
+    if (args.Contains("--measure-dsp-devices"))
+    {
+        await ResamplerMeasurements.RunDspDevices(root.FullName);
+        return;
+    }
+    if (args.Contains("--measure-resampler"))
+    {
+        await ResamplerMeasurements.Run(root.FullName, args.Contains("--device"));
+        return;
+    }
     if (args.Length == 2 && args[1] == "--source-quality")
     {
         await SourceQualityChecks.Run(root.FullName);
@@ -38,6 +48,21 @@ try
     var next = await Fixture("next.wav", 8192, 2, 8192);
     var six = await Fixture("six.wav", 1024, 6, 31000);
     Check(first.Channels == 2 && first.Bits == 16 && first.Rate == 48000, "WAV metadata");
+    const string syntheticPrivateName = "SyntheticPrivateTrack.flac";
+    Diagnostics.Write("Synthetic decoder failure",
+        new FFmpegFailure(@"C:\Private\ffmpeg.exe", 17, syntheticPrivateName));
+    string logged = File.ReadAllText(Diagnostics.LogFile);
+    Check(logged.Contains("exitCode=17") && !logged.Contains(syntheticPrivateName) &&
+        !logged.Contains(@"C:\Private"), "decoder diagnostics keep the exit code and omit paths and stderr");
+
+    var fir = new ImpulseResponse([.5], [.5]);
+    var activeFir = DspSettings.Flat() with { Enabled = true };
+    var filtered = Enumerable.Repeat(.25, 1024).ToArray();
+    var bypassed = filtered.ToArray();
+    new StereoDsp(48000, fir).Apply(filtered, 512, activeFir, 1, 0);
+    new StereoDsp(48000, fir).Apply(bypassed, 512, activeFir with { ImpulseBypassed = true }, 1, 0);
+    Check(Math.Abs(filtered[^1] - .125) < 1e-6 && Math.Abs(bypassed[^1] - .25) < 1e-6,
+        "FIR comparison bypass preserves the dry signal");
     using (var decoder = new PcmDecoder(next, 0, 48000, "s16le"))
     {
         byte[] bytes = new byte[8192 * 4];

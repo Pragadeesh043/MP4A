@@ -36,7 +36,7 @@ public sealed partial class MainWindow
                 ValidateDsp(settings);
                 if (action == "preview")
                     return ReadDsp(settings);
-                await ApplyDsp(settings with { ImpulsePath = dsp.ImpulsePath });
+                await ApplyDsp(settings with { ImpulsePath = dsp.ImpulsePath, ImpulseBypassed = dsp.ImpulseBypassed });
                 break;
             case "reset":
                 await ApplyDsp(DspSettings.Flat());
@@ -66,13 +66,18 @@ public sealed partial class MainWindow
                     int rate = playback?.WaveFormat.SampleRate ?? 48000;
                     var impulse = await Task.Run(() => ImpulseResponse.Load(wav.Path, rate));
                     double peak = impulse.Left.Concat(impulse.Right).Max(value => Math.Abs(value));
-                    await ApplyDsp(dsp with { ImpulsePath = wav.Path });
+                    await ApplyDsp(dsp with { ImpulsePath = wav.Path, ImpulseBypassed = false });
                     impulseDetails = $"{impulse.Left.Length:N0} taps at {rate:N0} Hz · peak {peak:0.###}";
                 }
                 break;
+            case "toggleImpulse":
+                if (dsp.ImpulsePath is null)
+                    throw new InvalidOperationException("Load a FIR WAV before comparing the signal.");
+                await ApplyDsp(dsp with { ImpulseBypassed = !dsp.ImpulseBypassed });
+                break;
             case "clearImpulse":
                 impulseDetails = null;
-                await ApplyDsp(dsp with { ImpulsePath = null });
+                await ApplyDsp(dsp with { ImpulsePath = null, ImpulseBypassed = false });
                 break;
             default:
                 throw new InvalidOperationException("Unknown DSP action.");

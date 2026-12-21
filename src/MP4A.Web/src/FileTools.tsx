@@ -88,6 +88,7 @@ function SourceQuality({ player, id, busy }: { player: Player; id: string; busy:
       {message && <p>{message}</p>}
       {result && <p>{result.summary}</p>}
     </div>
+    {result && <p>Read this as a clue about the file. A sharp drop in high frequencies can come from mastering or an earlier conversion. Unused low bits can mean a lower bit depth was stored in a larger format.</p>}
     {result && <details>
       <summary>Technical details</summary>
       <p>{result.bandwidth}</p>

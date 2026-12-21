@@ -69,6 +69,17 @@ internal sealed class Playback : IWaveProvider, IDisposable
     private int completed, stopping, underruns;
     private long missingFrames;
     private double processingLoad;
+#if MP4A_DEV
+    private long workerCpuTicks = -1;
+    internal long ReadWorkerCpuTicks() => Interlocked.Read(ref workerCpuTicks);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentThread();
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool GetThreadTimes(IntPtr thread, out long creation, out long exit, out long kernel, out long user);
+#endif
     private Signal? producedSignal;
     private readonly double offset;
     private readonly int rate;
@@ -437,6 +448,10 @@ internal sealed class Playback : IWaveProvider, IDisposable
                 block.Processing = producedProcessing;
                 queue.Publish();
                 Interlocked.Add(ref framesPrepared, block.Length / WaveFormat.BlockAlign);
+#if MP4A_DEV
+                if (GetThreadTimes(GetCurrentThread(), out _, out _, out long kernel, out long user))
+                    Interlocked.Exchange(ref workerCpuTicks, kernel + user);
+#endif
                 if (queue.Queued >= startupBlocks)
                     primed.TrySetResult();
             }

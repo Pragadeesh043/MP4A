@@ -6,6 +6,28 @@ const tracks = catalog.albums.flatMap(album => album.tracks)
 const byId = new Map(tracks.map(track => [track.id, track]))
 const albums = catalog.albums.map(({ tracks, ...album }) => ({ ...album, firstTrackId: tracks[0].id }))
 const playlists = catalog.playlists.map(({ id, title, description }) => ({ id, title, description }))
+const catalogPreview = new URLSearchParams(window.location.search).has('catalog')
+
+function catalogSignal(trackId: string, time: number): LiveSignal {
+  const waveform = Array.from({ length: 512 }, (_, index) => {
+    const phase = index / 512 * Math.PI * 24 + time * 3
+    return (Math.sin(phase) * .21 + Math.sin(phase * 2.03) * .08 + Math.sin(phase * .37) * .06)
+      * (.7 + .3 * Math.sin(time * 1.3 + index / 80))
+  })
+  const spectrum = Array.from({ length: 96 }, (_, index) => {
+    const slope = -21 - index * .55
+    const peaks = 10 * Math.sin(index * .28 + time * .7) + 5 * Math.sin(index * .79 - time * 1.1)
+    return Math.max(-90, Math.min(-12, slope + peaks))
+  })
+  const peak = .31 + .08 * Math.sin(time * 1.8)
+  return { trackId, waveform, waveChannel: 0, spectrum,
+    source: [{ peak, rms: peak * .54, clips: 0 }, { peak: peak * .9, rms: peak * .49, clips: 0 }],
+    output: [{ peak: peak * .8, rms: peak * .43, clips: 0 }, { peak: peak * .75, rms: peak * .41, clips: 0 }],
+    sourceChannels: ['L', 'R'], outputChannels: ['L', 'R'], truePeak: peak * .83,
+    lufs: -17.4 + Math.sin(time * .8) * 1.2, limiterReductionDb: 0,
+    correlation: .44 + Math.sin(time * .5) * .1,
+    phase: waveform.map((mid, index) => ({ mid, side: Math.sin(index * .39 + time) * .12 })) }
+}
 
 function library(args: LibraryQuery) {
   const query = args.query?.trim().toLowerCase() ?? ''
@@ -107,10 +129,12 @@ export class DemoBridge implements Bridge {
       }
       this.emit({ v: 1, event: 'progress', data: { id: this.queue[this.index].id, position: this.time() } })
       if (this.listening && !document.hidden) {
-        const data = this.audio.signal(this.queue[this.index].id)
+        const data = catalogPreview
+          ? catalogSignal(this.queue[this.index].id, this.time())
+          : this.audio.signal(this.queue[this.index].id)
         if (data) this.emit({ v: 1, event: 'signal', data })
       }
-    }, 125)
+    }, catalogPreview ? 40 : 125)
   }
 
   private time() {
@@ -119,7 +143,11 @@ export class DemoBridge implements Bridge {
 
   private state(): Playback {
     return { track: this.queue[this.index], queue: [...this.queue], queueIndex: this.index, position: this.time(),
-      playing: this.playing, volume: this.volume, liveSignal: true }
+      playing: this.playing, volume: this.volume, liveSignal: true,
+      desktop: catalogPreview
+        ? { status: 'Synthetic catalog', volumeEnabled: true, catalogRevision: 0, queueRevision: 0,
+          output: 'Demo headphones · 48 kHz', shuffled: false, canGoNext: true,
+          signalPath: { mode: 'Shared binaural', dsp: true, pcmRate: 48000 } } : undefined }
   }
 
   private emit(event: PlayerEvent) {
@@ -158,6 +186,33 @@ export class DemoBridge implements Bridge {
 
   private async dispatch({ method, args }: Request): Promise<unknown> {
     switch (method) {
+      case 'appInfo': return { version: '1.0.11', cavernAvailable: true }
+      case 'taskbarWidget': return false
+      case 'outputSettings': return {
+        devices: [{ id: 'demo-headphones', name: 'Demo headphones (synthetic)', rate: 48000, channels: 2, hardwareVolume: false }],
+        selected: 'demo-headphones', followDefault: false, drivers: ['Demo ASIO driver'],
+        rates: [0, 44100, 48000, 96000, 192000], minimumMemory: 64, maximumMemory: 4096,
+        cavernAvailable: true, profile: { route: 0, volumeMode: 0, memory: true, memoryLimitMiB: 512,
+          targetRate: 0, outputBits: 0, sharper: false, dopConfirmed: false, minimumPhase: false,
+          asioDriver: null, pauseFadeMilliseconds: 30, cavernAtmos: false } }
+      case 'probeOutput': return { formats: [{ rate: 44100, bits: 24, channels: 2 },
+        { rate: 48000, bits: 24, channels: 2 }, { rate: 96000, bits: 24, channels: 2 }],
+        note: 'Synthetic driver capabilities for catalog preview.' }
+      case 'librarySettings': return { filter: { codec: '', minimumRate: 0, minimumBits: 0,
+        minimumDr: 0, genre: '', year: '', rating: 0, plays: 0 }, sort: 0, descending: false,
+        saved: {}, folders: ['Synthetic catalog'], sources: [{ id: 'demo', name: 'Synthetic catalog', online: true }] }
+      case 'dsp': return { settings: { enabled: true, preamp: -3, bass: 0, width: 100,
+        crossfeed: 0, balance: 0, invert: false, dither: 0, normalization: 0,
+        headroom: 3, limiter: true, parametric: [], graphic: Array(10).fill(0), graphicPreset: 'flat' },
+        impulse: null, presets: [], curvePresets: [{ id: 'flat', label: 'Flat / Reference / Neutral',
+          gains: Array(10).fill(0), trimDb: 0, isFlat: true, telephone: false }],
+        left: Array(128).fill(.5), right: Array(128).fill(.5), bypassed: false }
+      case 'signalReport': return { report: { verdict: 'Processed PCM', exactAtOutput: false,
+        explanation: 'Synthetic catalog signal path.', outputSummary: 'Shared binaural · 48 kHz',
+        stages: [{ name: 'Source', summary: 'FLAC · 96 kHz', detail: 'Synthetic fixture' },
+          { name: 'DSP', summary: 'Enabled', detail: 'Demo settings' },
+          { name: 'Output', summary: 'Shared binaural · 48 kHz', detail: 'Synthetic endpoint' }] },
+        notice: 'Catalog preview only', asio: false, rate: 48000, hardware: null }
       case 'trackDetails': {
         const track = byId.get(args.id)
         if (!track) throw new Error('This track is unavailable.')
@@ -179,7 +234,9 @@ export class DemoBridge implements Bridge {
       case 'lyrics': return args.id === 'violet-1' ? catalog.lyrics : []
       case 'listenSignal':
         this.listening = args.enabled
-        return args.enabled && this.playing ? this.audio.signal(this.queue[this.index].id) : null
+        return args.enabled && this.playing
+          ? catalogPreview ? catalogSignal(this.queue[this.index].id, this.time()) : this.audio.signal(this.queue[this.index].id)
+          : null
       case 'play': {
         if (!args.id) {
           if (!this.playing) await this.change(this.index, this.time() >= this.queue[this.index].duration ? 0 : this.time())

@@ -60,7 +60,8 @@ function Live({ player }: { player: Player }) {
 function Spectrogram({ player }: { player: Player }) {
   const { sample, error } = useSignal(player)
   return <section className="tool-card"><h3>Live spectrogram</h3><p>Recent time runs left to right. Low frequencies are at the bottom; brighter colors mean stronger energy.</p>
-    {error && <p role="alert">{error}</p>}<LiveSpectrogram sample={sample} large /></section>
+    {error ? <p role="alert">{error}</p> : !sample?.spectrum.length && <p role="status">Waiting for live signal.</p>}
+    <LiveSpectrogram sample={error ? undefined : sample} large /></section>
 }
 
 function Meters({ title, labels, values }: { title: string; labels: string[]; values: Meter[] }) {

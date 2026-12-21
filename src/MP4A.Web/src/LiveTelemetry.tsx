@@ -57,7 +57,11 @@ export function LiveSpectrogram({ sample, large = false }: { sample?: LiveSignal
   useEffect(() => {
     const element = canvas.current
     const context = element?.getContext('2d')
-    if (!element || !context || !sample?.spectrum.length) return
+    if (!element || !context) return
+    if (!sample?.spectrum.length) {
+      context.clearRect(0, 0, element.width, element.height)
+      return
+    }
     const width = 512, height = large ? 240 : 112
     if (element.width !== width || element.height !== height) {
       element.width = width

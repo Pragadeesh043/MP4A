@@ -40,7 +40,9 @@ internal static class Diagnostics
         return $"{operation}: {(line.Length > 320 ? line[..320] + "…" : line)}";
     }
 
-    public static void Write(string operation, Exception error) => Write(operation, error.ToString());
+    public static void Write(string operation, Exception error) =>
+        Write(operation, $"error={error.GetType().Name};hresult=0x{error.HResult:X8}" +
+            (error is FFmpegFailure media ? $";exitCode={media.ExitCode}" : ""));
 
     public static void Write(string operation, string detail)
     {

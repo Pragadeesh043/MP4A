@@ -30,7 +30,9 @@ Enable **Use Cavern for Dolby Digital Plus Atmos** under **Binaural headphones**
 
 ## Microsoft Store
 
-Build the x64 Store package with `./build-store.ps1 -OutputDirectory .verify/store -FFmpegDirectory <path-to-Tools/FFmpeg>`. Use a checksum-verified E-AC-3-capable release input. The script uses MakeAppx from the restored Windows SDK BuildTools package or accepts a path through `-MakeAppx`. It outputs an MSIX and SHA-256 checksum.
+The manually dispatched `store-candidate.yml` workflow uses the `store-candidate` GitHub environment. Configure its `FFMPEG_BUNDLE_URL` as an HTTPS ZIP with the tools at its root, `FFMPEG_BUNDLE_SHA256` as the reviewed archive hash, and `FFMPEG_APPROVED_BINARIES` as the approved executable and DLL inventory. Restrict that environment to trusted branches. Successful runs attach the MSIX, checksum and Store tile after offline regression checks.
+
+Build the x64 Store package with `./build-store.ps1 -OutputDirectory .verify/store -FFmpegDirectory <path-to-Tools/FFmpeg> -ApprovedFFmpegChecksums <reviewed-sha256-file>`. Supply a separately reviewed inventory with one SHA-256 and bare filename per line for both executables and every adjacent DLL. Review the corresponding source, build configuration and notices before approving the inventory. The script checks the input and staged copies against it, then tests E-AC-3 support. It uses MakeAppx from the restored Windows SDK BuildTools package or accepts a path through `-MakeAppx`. It outputs an MSIX and SHA-256 checksum.
 
 The Store script also requires MakePri from the same SDK directory, or an explicit `-MakePri` path. It rebuilds with a trailing directory separator to keep the WinUI XAML output inside the payload, generates the package-level `resources.pri` from the merged app resource index using the package identity, and verifies `Files/App.xbf` and `Files/UI/MainWindow.xbf` before packaging. Test the installed MSIX at startup, since launching the unpackaged EXE does not exercise package resource discovery.
 

@@ -10,7 +10,7 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
     string OutputSummary, IReadOnlyList<SignalStage> Stages)
 {
     public static SignalPathReport Describe(Track track, SignalRoute route, ProcessingSnapshot processing,
-        bool hardwareVolume)
+        bool hardwareVolume, VolumeMode volumeMode = VolumeMode.Digital)
     {
         var stages = new List<SignalStage>();
         void Add(string name, string summary, string detail) => stages.Add(new(name, summary, detail));
@@ -87,12 +87,20 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
             Add("Headphone DSP", "Bypassed", processed ? "The headphone DSP switch is off." : "This output route bypasses the headphone DSP chain.");
 
         string gain = processed ? $"{processing.Controls.DigitalVolume:P0} digital gain" : "Unity digital gain";
-        Add("Volume", hardwareVolume ? "Endpoint hardware volume" : gain,
-            hardwareVolume ? $"Soundroom requests hardware volume from the Windows endpoint. {gain} in the app."
-                : processed ? "Digital gain is applied together with the normalization gain and smoothed during changes."
-                : "Soundroom leaves sample values untouched at the volume stage.");
+        if (hardwareVolume)
+            Add("Volume", "Endpoint hardware volume",
+                $"MP4A requests volume from the Windows endpoint. {gain} in the app. The driver report does not establish the physical DAC's gain.");
+        else if (processed && volumeMode == VolumeMode.Digital)
+            Add("Volume", $"App digital volume · {gain}",
+                "The app smooths volume changes. Loudness normalization can apply additional gain.");
+        else
+            Add("Volume", "Fixed app volume",
+                processed ? $"The app volume control is fixed. {gain} in the app. DSP and loudness normalization can still affect level."
+                    : "MP4A leaves the samples unchanged at the volume stage. Windows, a driver, or external hardware may affect the final level.");
         if (processed && settings.Enabled && route.ImpulsePath is { } impulse)
-            Add("FIR convolution", System.IO.Path.GetFileName(impulse), "The loaded impulse response is applied after digital gain.");
+            Add("FIR convolution", settings.ImpulseBypassed ? "Bypassed for comparison" : System.IO.Path.GetFileName(impulse),
+                settings.ImpulseBypassed ? "The loaded filter stays available while the signal plays without FIR."
+                    : "The loaded impulse response is applied after digital gain.");
         if (processed && settings.Enabled && (settings.Limiter || settings.PresetPeakProtection))
             Add("Peak limiter", $"Headroom {Math.Max(.1, settings.EffectiveHeadroom):0.#} dB",
                 settings.PresetPeakProtection ? "The graphic EQ preset uses the oversampled peak limiter." :

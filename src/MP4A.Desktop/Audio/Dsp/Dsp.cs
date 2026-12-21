@@ -22,6 +22,7 @@ internal sealed record DspSettings(bool Enabled, double Preamp, double Bass, dou
     public bool Limiter { get; init; }
     public string? GraphicPreset { get; init; }
     public string? ImpulsePath { get; init; }
+    public bool ImpulseBypassed { get; init; }
     public bool SubsonicFilter { get; init; }
     internal GraphicEqPreset? Curve => GraphicEqPreset.Find(GraphicPreset);
     internal bool PresetPeakProtection => Curve is { IsFlat: false };
@@ -173,7 +174,7 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             samples[i] = l * smoothedVolume;
             samples[i + 1] = r * smoothedVolume;
         }
-        ApplyImpulse(samples, frames, settings.Enabled);
+        ApplyImpulse(samples, frames, settings.Enabled && !settings.ImpulseBypassed);
         bool limit = protectCavernPeaks || fadingFromProtectedPreset ||
             (settings.Enabled && (settings.Limiter || settings.PresetPeakProtection));
         if (limit)

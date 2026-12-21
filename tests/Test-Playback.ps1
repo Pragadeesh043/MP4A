@@ -3,6 +3,8 @@ param(
     [switch] $Device,
     [switch] $Activation,
     [switch] $Mismatch,
+    [switch] $MeasureResampler,
+    [switch] $MeasureDspDevices,
     [string] $AppDirectory = 'artifacts/Audit-Dev'
 )
 $ErrorActionPreference = 'Stop'
@@ -21,6 +23,8 @@ try {
     $options = @($tools)
     if ($Device) { $options += '--device' }
     if ($Mismatch) { $options += '--mismatch' }
+    if ($MeasureResampler) { $options += '--measure-resampler' }
+    if ($MeasureDspDevices) { $options += '--measure-dsp-devices' }
     & $dotnet run --project (Join-Path $PSScriptRoot 'MP4A.Regression') "-p:AppDir=$app" -- @options
     if ($LASTEXITCODE) { throw 'Audio regression checks failed.' }
     if (!$Activation) { return }

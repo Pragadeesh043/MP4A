@@ -4,12 +4,37 @@ param(
     [string] $MakeAppx,
     [string] $MakePri,
     [Parameter(Mandatory)][string] $FFmpegDirectory,
+    [Parameter(Mandatory)][string] $ApprovedFFmpegChecksums,
     [switch] $NoRestore
 )
 
 $ErrorActionPreference = 'Stop'
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
 $FFmpegDirectory = (Resolve-Path -LiteralPath $FFmpegDirectory).Path
+$approved = @{}
+foreach ($line in Get-Content -LiteralPath $ApprovedFFmpegChecksums) {
+    if ($line -match '^\s*$') { continue }
+    if ($line -notmatch '^([a-fA-F0-9]{64})\s+\*?([a-zA-Z0-9_.-]+)$') {
+        throw 'Expected a SHA-256 checksum and a bare filename on each line.'
+    }
+    if ($approved.ContainsKey($Matches[2])) { throw "Duplicate approved filename: $($Matches[2])." }
+    $approved[$Matches[2]] = $Matches[1]
+}
+
+function Confirm-ApprovedFFmpeg([string] $Directory) {
+    $files = @(Get-ChildItem -LiteralPath $Directory -File | Where-Object {
+        $_.Name -in 'ffmpeg.exe', 'ffprobe.exe' -or $_.Extension -eq '.dll'
+    })
+    if ('ffmpeg.exe' -notin $files.Name -or 'ffprobe.exe' -notin $files.Name -or $files.Count -ne $approved.Count) {
+        throw 'The FFmpeg binaries must exactly match the approved checksum inventory.'
+    }
+    foreach ($file in $files) {
+        if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $approved[$file.Name]) {
+            throw "Unapproved FFmpeg binary or checksum mismatch: $($file.Name)."
+        }
+    }
+}
+Confirm-ApprovedFFmpeg $FFmpegDirectory
 $buildDirectory = Join-Path $output ('build-' + [guid]::NewGuid().ToString('N'))
 $payload = Join-Path $buildDirectory 'payload'
 $project = Join-Path $PSScriptRoot 'src\MP4A.Desktop\MP4A.Desktop.csproj'
@@ -61,12 +86,14 @@ foreach ($file in 'MP4A.exe', 'MP4A.pri', 'App.xbf', 'UI\MainWindow.xbf', 'corec
         throw "Store payload is missing $file."
     }
 }
+Confirm-ApprovedFFmpeg (Join-Path $payload 'Tools\FFmpeg')
+Copy-Item -LiteralPath $ApprovedFFmpegChecksums -Destination (Join-Path $payload 'Tools\FFmpeg\Approved-binaries.sha256')
 & (Join-Path $PSScriptRoot 'packaging\Test-FFmpeg.ps1') -Directory (Join-Path $payload 'Tools\FFmpeg') -WriteBuildInfo
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE'), (Join-Path $PSScriptRoot 'THIRD-PARTY-NOTICES.md') -Destination $payload
 & (Join-Path $PSScriptRoot 'packaging\Copy-Notices.ps1') -Payload $payload -UiDirectory $web -Project $project
 
 Add-Type -AssemblyName System.Drawing
-$source = [Drawing.Image]::FromFile((Join-Path $web 'public\brand.png'))
+$source = [Drawing.Image]::FromFile((Join-Path $web 'public\Logo V2.png'))
 try {
     $logos = @{
         (Join-Path $payload 'Assets\StoreLogo.png') = 50

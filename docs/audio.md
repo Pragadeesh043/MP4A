@@ -36,6 +36,51 @@ MP4A uses FFmpeg's software resampler with double-precision samples, a Kaiser wi
 
 The following measurements used `python tools/measure-resampler.py` with generated 2-second, 0.5-peak mono sine tones at 96 kHz, resampled to 44.1 kHz. RMS is relative to the 1 kHz output and excludes the first and last 0.25 seconds. They describe the bundled FFmpeg build and this test condition, not a complete impulse, phase, alias, or DAC measurement.
 
+The expanded probe with local FFmpeg 8.0 Essentials measured the following linear-phase results. Residual tones above the output Nyquist frequency measure suppression at the listed test frequencies.
+
+| Measurement | Standard | Steep |
+| --- | ---: | ---: |
+| Relative RMS at 21 kHz | −56.97 dB | −0.12 dB |
+| Relative RMS at 23 kHz | −133.66 dB | −125.67 dB |
+| Impulse extent at or above −80 dB relative to peak | −52 to +52 samples | −91 to +91 samples |
+| Wall time for one two-second mono impulse run | 0.069 s | 0.087 s |
+
+The wall times include FFmpeg process startup and pipe I/O. They are separate from the playback worker CPU measurement below.
+
+### Matched phase and playback worker measurements
+
+From the repository root in Windows PowerShell, build the development assembly and run the measurement harness:
+
+```powershell
+$env:MP4ADevBuild = 'true'
+./build.ps1 -NoRestore -OutputDirectory artifacts/Resampler-Audit -FFmpegDirectory .tools/ffmpeg
+./tests/Test-Playback.ps1 -AppDirectory artifacts/Resampler-Audit -MeasureResampler -Device
+```
+
+Omit `-Device` for the offline measurements. The harness synthesizes two-second 96 kHz mono IEEE-float WAV fixtures, decodes them through the actual FFmpeg or MP4A minimum-phase path, and checks that both return the expected 44.1 kHz output length. It measures RMS against the 1 kHz reference after discarding a quarter second at each end. The impulse extent uses a threshold of −80 dB relative to its peak.
+
+The device portion plays synthetic silence through shared WASAPI with signal analysis off. It samples the playback producer's Windows user and kernel CPU time over approximately five seconds after startup. This includes the managed decoder, processing, and buffer work on that producer, excluding the output thread, UI, and separate FFmpeg process. CPU percentages are fractions of one logical CPU, and small differences can reflect the granularity of Windows thread CPU accounting.
+
+| Mode | 20 kHz RMS | 21 kHz RMS | 23 kHz residual | Impulse extent relative to peak | Peak offset | Worker CPU at 96 → 48 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Linear Standard | −4.81 dB | −56.97 dB | −133.65 dB | −52 to +52 samples | 0 | 140.6 ms / 5.01 s (2.81%) |
+| Linear Steep | 0.00 dB | −0.12 dB | −125.67 dB | −91 to +91 samples | 0 | 31.2 ms / 5.00 s (0.62%) |
+| Minimum Standard | −5.63 dB | −14.36 dB | −63.76 dB | −2 to +30 samples | +3 | 93.8 ms / 5.00 s (1.87%) |
+| Minimum Steep | −0.59 dB | −3.55 dB | −45.74 dB | −3 to +45 samples | +4 | 93.8 ms / 5.01 s (1.87%) |
+
+All four device trials advanced about five seconds with zero source underruns. These short runs do not establish a CPU ranking. An earlier Linear Standard trial measured 78.1 ms over the same nominal interval. The offline results show that MP4A's minimum-phase conversion puts much less of its response ahead of the peak, with weaker rejection at the measured 23 kHz input. Repeat longer runs with representative music, DSP settings and endpoints before generalizing the CPU results.
+
+For the active DSP matrix, run `./tests/Test-Playback.ps1 -AppDirectory artifacts/Resampler-Audit -MeasureDspDevices`. It generates a repeatable 96 kHz stereo arrangement with bass, chord changes, melody and percussion. Each active endpoint with a different mix rate is tried twice per mode, reversing the mode order on the second pass. The shared stereo route uses a −3 dB preamp, bass shelf, three parametric bands, subsonic filter, stereo width, crossfeed and limiter. Playback is intentionally quiet. Each sample covers eight seconds after the initial buffer warm-up, with live meters disabled. No personal library files are opened.
+
+All 16 trials passed on two 48 kHz shared WASAPI endpoints. Each advanced 8.00–8.02 seconds and reported zero source underruns. Values are the observed minimum and maximum fractions of one logical CPU, expressed as percentages, across two trials per cell.
+
+| Endpoint | Linear Standard | Linear Steep | Minimum Standard | Minimum Steep |
+| --- | ---: | ---: | ---: | ---: |
+| Realtek speakers | 1.76–2.34% | 1.17–2.15% | 2.73–6.83% | 3.32–5.08% |
+| VB-Audio Hi-Fi Cable (virtual) | 1.17–2.34% | 0.39–5.47% | 0.39–1.17% | 1.37–1.76% |
+
+Minimum phase used more producer CPU on Realtek in this fixture. The virtual endpoint gave a different result and a wide spread for Linear Steep. Two short repeats do not establish a stable CPU ranking. Additional verification remains for longer runs, real recordings, a second physical endpoint at another rate, and total CPU including the decoder child process and output thread.
+
 | Input tone | Standard | Steep |
 | --- | ---: | ---: |
 | 10 kHz | -0.00 dB | -0.00 dB |

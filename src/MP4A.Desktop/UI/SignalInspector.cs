@@ -80,7 +80,7 @@ public sealed partial class MainWindow
         var route = new SignalRoute(session.OutputRoute, session.Device, format.SampleRate, session.OutputBits,
             format.BitsPerSample, session.SourceChannels, session.OutputChannels, session.AsioDriver,
             session.MinimumPhase, session.ImpulsePath, session.IsCavernLive);
-        var report = SignalPathReport.Describe(current, route, snapshot, HardwareVolume);
+        var report = SignalPathReport.Describe(current, route, snapshot, HardwareVolume, outputProfile.VolumeMode);
         string notice = !applied ? "Configured route. Waiting for the first audio block."
             : pending && session.IsProcessed ? "Showing delivered blocks. New DSP settings are still queued."
             : session.State == PlaybackState.Paused ? "Paused. Showing the last delivered audio block." : session.CavernFallback ?? "";

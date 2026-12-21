@@ -130,7 +130,7 @@ internal sealed class AudioSource : IDisposable
                 }
             }
             catch (OperationCanceledException) when (prefetchToken.IsCancellationRequested) { }
-            catch (Exception error) { Diagnostics.Write($"Prefetching after {previous.Title}", error); }
+            catch (Exception error) { Diagnostics.Write("Prefetching the next track", error); }
         });
     }
 

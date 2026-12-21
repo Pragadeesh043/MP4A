@@ -40,6 +40,7 @@ export type BookletAsset = { name: string; pdf: boolean }
 export type BookletPage = { url: string; page: number; pages: number }
 export type EqBand = { frequency: number; gain: number; q: number; shape: number; channel: number; active: boolean }
 export type Dsp = {
+  impulseBypassed?: boolean
   enabled: boolean; preamp: number; bass: number; width: number; crossfeed: number; balance: number
   invert: boolean; dither: number; normalization: number; headroom: number; limiter: boolean
   parametric: EqBand[]; graphic: number[]
@@ -53,7 +54,7 @@ export type DspView = {
   settings: Dsp; impulse: string | null; impulseDetails?: string | null; presets: string[]; curvePresets: GraphicEqPreset[]
   left: number[]; right: number[]; bypassed: boolean
 }
-export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'impulse' | 'clearImpulse'
+export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'impulse' | 'clearImpulse' | 'toggleImpulse'
 export type Meter = { peak: number; rms: number; clips: number }
 export type LiveSignal = {
   trackId?: string

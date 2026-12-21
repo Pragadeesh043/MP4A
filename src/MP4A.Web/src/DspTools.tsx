@@ -66,7 +66,11 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
       const result = await player.send('editDsp', { action, settings: action === 'apply' ? draft : undefined,
         name: action === 'load' ? preset : name })
       setView(result)
-      setDraft(result.settings)
+      if (action === 'toggleImpulse') {
+        setDraft(current => ({ ...current, impulseBypassed: result.settings.impulseBypassed }))
+      } else {
+        setDraft(result.settings)
+      }
       if (action === 'apply') setMessage(result.bypassed
         ? 'DSP settings applied. The current output route bypasses DSP.'
         : 'DSP settings applied.')
@@ -149,12 +153,17 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
         <h3>FIR convolution</h3>
         <p>Load a mono or stereo PCM WAV impulse response. Processing applies on stereo DSP routes and follows the output sample rate. Keep the filter short for low latency and reserve headroom for boosts.</p>
         <div className="tool-actions">
-          <button type="button" className="load-more" onClick={() => run('impulse')}>Load FIR WAV</button>
+          <button type="button" className="load-more" onClick={() => run('impulse')}>{view.impulse ? 'Replace FIR WAV' : 'Load FIR WAV'}</button>
+          {view.impulse && <button type="button" className="load-more" disabled={view.bypassed}
+            onClick={() => run('toggleImpulse')}>{view.settings.impulseBypassed ? 'Enable FIR' : 'Bypass FIR to compare'}</button>}
           <button type="button" className="load-more" disabled={!view.impulse} onClick={() => run('clearImpulse')}>Clear FIR</button>
           {view.impulse && <span>{view.impulse}</span>}
         </div>
         {view.impulseDetails && <p>{view.impulseDetails}</p>}
-        {view.impulse && <p role="status">FIR loaded. Use the EQ response and Live Signal meters to check gain and clipping; Clear FIR restores the uncorrected signal.</p>}
+        {view.impulse && <p role="status">{view.bypassed ? 'This output route bypasses FIR.'
+          : view.settings.impulseBypassed ? 'FIR is bypassed. Other DSP settings still apply.'
+          : !view.settings.enabled ? 'FIR is loaded. Enable DSP to hear it.'
+          : 'FIR is enabled. Check output peaks and clipping in Live Signal before raising the preamp.'}</p>}
       </section>
       <div className="tool-fields">
         <label>DSP preset<select value={preset} onChange={event => setPreset(event.target.value)}>
