@@ -1,6 +1,7 @@
 import { Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Plot } from './Plot'
+import { ListeningProfiles } from './ListeningProfiles'
 import type { Dsp, DspAction, DspView, EqBand } from './desktop'
 import { Player, useResource } from './player'
 
@@ -17,6 +18,32 @@ const modes = [
 ] as const
 
 export function DspTools({ player }: { player: Player }) {
+  const [section, setSection] = useState<'profiles' | 'equalizer'>('profiles')
+  return <div className="dsp-workspace">
+    <div className="dsp-tabs" role="tablist" aria-label="DSP workspace">
+      <button type="button" role="tab" id="dsp-profiles-tab" aria-controls="dsp-profiles-panel"
+        aria-selected={section === 'profiles'} tabIndex={section === 'profiles' ? 0 : -1}
+        onKeyDown={event => { if (event.key === 'ArrowRight') {
+          setSection('equalizer'); (event.currentTarget.nextElementSibling as HTMLButtonElement)?.focus(); event.preventDefault()
+        } }}
+        onClick={() => setSection('profiles')}>Listening profiles</button>
+      <button type="button" role="tab" id="dsp-equalizer-tab" aria-controls="dsp-equalizer-panel"
+        aria-selected={section === 'equalizer'} tabIndex={section === 'equalizer' ? 0 : -1}
+        onKeyDown={event => { if (event.key === 'ArrowLeft') {
+          setSection('profiles'); (event.currentTarget.previousElementSibling as HTMLButtonElement)?.focus(); event.preventDefault()
+        } }}
+        onClick={() => setSection('equalizer')}>Manual DSP</button>
+    </div>
+    <div role="tabpanel" id="dsp-profiles-panel" aria-labelledby="dsp-profiles-tab" hidden={section !== 'profiles'}>
+      {section === 'profiles' && <ListeningProfiles player={player} />}
+    </div>
+    <div role="tabpanel" id="dsp-equalizer-panel" aria-labelledby="dsp-equalizer-tab" hidden={section !== 'equalizer'}>
+      {section === 'equalizer' && <ManualDsp player={player} />}
+    </div>
+  </div>
+}
+
+function ManualDsp({ player }: { player: Player }) {
   const load = useCallback(() => player.bridge.request('dsp', {}), [player])
   const { data, error } = useResource(load)
   return data ? <DspForm initial={data} player={player} /> : <p role="status">{error ?? 'Reading DSP settings…'}</p>
@@ -59,7 +86,7 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
     setBusy(true)
     setMessage('')
     void (async () => {
-      if (modified && (action === 'save' || action === 'impulse' || action === 'clearImpulse')) {
+      if (modified && (action === 'save' || action === 'clearImpulse')) {
         const applied = await player.send('editDsp', { action: 'apply', settings: draft })
         setView(applied)
       }
@@ -150,16 +177,19 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
           }} /></label>)}
       </div></details>
       <section className="tool-card">
-        <h3>FIR convolution</h3>
-        <p>Load a mono or stereo PCM WAV impulse response. Processing applies on stereo DSP routes and follows the output sample rate. Keep the filter short for low latency and reserve headroom for boosts.</p>
+        <h3>Guided speaker correction · REW FIR</h3>
+        <p>Export an impulse response as mono or stereo PCM WAV from Room EQ Wizard, then choose it here. MP4A checks channels, sample rate, length and finite samples before you apply it. Applying reserves conservative preamp headroom and enables the peak limiter. Filters resample to the current output rate; this can change the intended correction. MP4A does not measure your room or create a correction filter.</p>
         <div className="tool-actions">
-          <button type="button" className="load-more" onClick={() => run('impulse')}>{view.impulse ? 'Replace FIR WAV' : 'Load FIR WAV'}</button>
+          <button type="button" className="load-more" onClick={() => run('impulse')}>Choose and validate FIR WAV</button>
+          {view.pendingImpulse && <button type="button" className="primary-action" onClick={() => run('applyImpulse')}>Apply validated FIR</button>}
+          {view.pendingImpulse && <button type="button" className="load-more" onClick={() => run('discardImpulse')}>Discard preview</button>}
           {view.impulse && <button type="button" className="load-more" disabled={view.bypassed}
             onClick={() => run('toggleImpulse')}>{view.settings.impulseBypassed ? 'Enable FIR' : 'Bypass FIR to compare'}</button>}
           <button type="button" className="load-more" disabled={!view.impulse} onClick={() => run('clearImpulse')}>Clear FIR</button>
           {view.impulse && <span>{view.impulse}</span>}
         </div>
         {view.impulseDetails && <p>{view.impulseDetails}</p>}
+        {view.pendingImpulse && <p role="status">Ready to apply: {view.pendingImpulse} · {view.pendingImpulseDetails}. Current audio is unchanged until you apply.</p>}
         {view.impulse && <p role="status">{view.bypassed ? 'This output route bypasses FIR.'
           : view.settings.impulseBypassed ? 'FIR is bypassed. Other DSP settings still apply.'
           : !view.settings.enabled ? 'FIR is loaded. Enable DSP to hear it.'

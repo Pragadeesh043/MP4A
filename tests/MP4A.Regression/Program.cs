@@ -47,6 +47,7 @@ try
     var first = await Fixture("first.wav", 257, 2, 8192);
     var next = await Fixture("next.wav", 8192, 2, 8192);
     var six = await Fixture("six.wav", 1024, 6, 31000);
+    ListeningProfileChecks.Run(root.FullName, first.Path, six.Path);
     Check(first.Channels == 2 && first.Bits == 16 && first.Rate == 48000, "WAV metadata");
     const string syntheticPrivateName = "SyntheticPrivateTrack.flac";
     Diagnostics.Write("Synthetic decoder failure",

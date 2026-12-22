@@ -5,6 +5,9 @@ namespace Soundroom;
 public sealed partial class MainWindow
 {
     private string? impulseDetails;
+    private string? pendingImpulsePath;
+    private string? pendingImpulseDetails;
+    private double pendingImpulseTrimDb;
     private object ReadDsp(DspSettings? preview = null)
     {
         var settings = preview ?? dsp;
@@ -18,6 +21,7 @@ public sealed partial class MainWindow
                     Math.Min(20 * Math.Pow(1000, index / 119.0), rate / 2.0), rate)) : 0).ToArray();
         }
         return new { settings = settings with { ImpulsePath = null }, impulse = Path.GetFileName(dsp.ImpulsePath), impulseDetails,
+            pendingImpulse = Path.GetFileName(pendingImpulsePath), pendingImpulseDetails,
             curvePresets = GraphicEqPreset.All,
             presets = library.Presets().Keys.Order().ToArray(), left = Response(EqChannel.Left), right = Response(EqChannel.Right),
             bypassed = playback is { IsProcessed: false } };
@@ -64,11 +68,31 @@ public sealed partial class MainWindow
                 if (await PickFile(".wav") is { } wav)
                 {
                     int rate = playback?.WaveFormat.SampleRate ?? 48000;
+                    var source = await Media.ProbeAsync(wav.Path);
                     var impulse = await Task.Run(() => ImpulseResponse.Load(wav.Path, rate));
                     double peak = impulse.Left.Concat(impulse.Right).Max(value => Math.Abs(value));
-                    await ApplyDsp(dsp with { ImpulsePath = wav.Path, ImpulseBypassed = false });
-                    impulseDetails = $"{impulse.Left.Length:N0} taps at {rate:N0} Hz · peak {peak:0.###}";
+                    double worstGain = Math.Max(impulse.Left.Sum(value => Math.Abs(value)),
+                        impulse.Right.Sum(value => Math.Abs(value)));
+                    pendingImpulseTrimDb = Math.Min(24, Math.Max(0, 20 * Math.Log10(Math.Max(1, worstGain)) + 1));
+                    pendingImpulsePath = wav.Path;
+                    pendingImpulseDetails = $"{source.Channels} channel(s), source {source.Rate:N0} Hz · " +
+                        $"{impulse.Left.Length:N0} taps at {rate:N0} Hz after resampling · peak {peak:0.###} · " +
+                        $"recommended conservative trim {pendingImpulseTrimDb:0.0} dB";
                 }
+                break;
+            case "applyImpulse":
+                if (pendingImpulsePath is null)
+                    throw new InvalidOperationException("Choose and preview a FIR WAV first.");
+                await ApplyDsp(dsp with { ImpulsePath = pendingImpulsePath, ImpulseBypassed = false,
+                    Preamp = Math.Max(-24, dsp.Preamp - pendingImpulseTrimDb), Limiter = true,
+                    Headroom = Math.Max(1, dsp.Headroom) });
+                impulseDetails = pendingImpulseDetails;
+                pendingImpulsePath = null;
+                pendingImpulseDetails = null;
+                break;
+            case "discardImpulse":
+                pendingImpulsePath = null;
+                pendingImpulseDetails = null;
                 break;
             case "toggleImpulse":
                 if (dsp.ImpulsePath is null)

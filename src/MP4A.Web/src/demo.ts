@@ -1,6 +1,6 @@
 import catalog from '../demo/catalog.json'
 import type { Bridge, Command, Commands, LibraryQuery, Playback, PlayerEvent, Request, Track } from './bridge'
-import type { LiveSignal } from './desktop'
+import type { Dsp, ListeningProfile, LiveSignal } from './desktop'
 
 const tracks = catalog.albums.flatMap(album => album.tracks)
 const byId = new Map(tracks.map(track => [track.id, track]))
@@ -116,6 +116,12 @@ export class DemoBridge implements Bridge {
   private playing = false
   private volume = 0.7
   private listening = false
+  private demoDsp: Dsp = { enabled: true, preamp: -3, bass: 0, width: 100, crossfeed: 0,
+    balance: 0, invert: false, dither: 0, normalization: 0, headroom: 3, limiter: true,
+    parametric: [], graphic: Array(10).fill(0), graphicPreset: null }
+  private demoProfiles: ListeningProfile[] = []
+  private demoActive: string | null = null
+  private demoPrevious: Dsp | null = null
   private featured = albums.map(album => ({ album, score: Math.random() }))
     .sort((a, b) => a.score - b.score).slice(0, 5).map(({ album }) => album)
 
@@ -180,6 +186,15 @@ export class DemoBridge implements Bridge {
     return () => { this.listeners.delete(listener) }
   }
 
+  private demoListeningProfiles() {
+    return { profiles: this.demoProfiles, active: this.demoActive, canUndo: this.demoPrevious !== null,
+      deviceId: 'demo-headphones', processed: true,
+      devices: [{ id: 'demo-headphones', name: 'Demo headphones (synthetic)' }],
+      current: { route: 0, volumeMode: 0, volume: 70, memory: false, memoryLimitMiB: 512,
+        targetRate: 0, outputBits: 24, sharper: false, dopConfirmed: false, minimumPhase: false,
+        asioDriver: null, pauseFadeMilliseconds: 400, dsp: this.demoDsp } }
+  }
+
   async request<K extends Command>(method: K, args: Commands[K]['args']): Promise<Commands[K]['result']> {
     return await this.dispatch({ method, args } as Request) as Commands[K]['result']
   }
@@ -201,12 +216,34 @@ export class DemoBridge implements Bridge {
       case 'librarySettings': return { filter: { codec: '', minimumRate: 0, minimumBits: 0,
         minimumDr: 0, genre: '', year: '', rating: 0, plays: 0 }, sort: 0, descending: false,
         saved: {}, folders: ['Synthetic catalog'], sources: [{ id: 'demo', name: 'Synthetic catalog', online: true }] }
-      case 'dsp': return { settings: { enabled: true, preamp: -3, bass: 0, width: 100,
-        crossfeed: 0, balance: 0, invert: false, dither: 0, normalization: 0,
-        headroom: 3, limiter: true, parametric: [], graphic: Array(10).fill(0), graphicPreset: 'flat' },
+      case 'dsp': return { settings: this.demoDsp,
         impulse: null, presets: [], curvePresets: [{ id: 'flat', label: 'Flat / Reference / Neutral',
           gains: Array(10).fill(0), trimDb: 0, isFlat: true, telephone: false }],
-        left: Array(128).fill(.5), right: Array(128).fill(.5), bypassed: false }
+        left: Array(120).fill(0), right: Array(120).fill(0), bypassed: false }
+      case 'editDsp': {
+        if (args.action === 'apply' && args.settings) this.demoDsp = args.settings
+        const settings = args.action === 'preview' && args.settings ? args.settings : this.demoDsp
+        return { settings, impulse: null, presets: [], curvePresets: [],
+          left: Array(120).fill(settings.preamp), right: Array(120).fill(settings.preamp), bypassed: false }
+      }
+      case 'listeningProfiles': return this.demoListeningProfiles()
+      case 'saveListeningProfile':
+        this.demoProfiles = this.demoProfiles.filter(item => item.name !== args.name)
+        this.demoProfiles.push({ name: args.name, headphone: args.headphone, eqSource: args.eqSource,
+          target: args.target, deviceId: 'demo-headphones', output: { route: 0, volumeMode: 0, volume: 70,
+            memory: false, memoryLimitMiB: 512, targetRate: 0, outputBits: 24, sharper: false,
+            dopConfirmed: false, minimumPhase: false, asioDriver: null, pauseFadeMilliseconds: 400, dsp: args.dsp } })
+        return this.demoListeningProfiles()
+      case 'applyListeningProfile': {
+        const profile = this.demoProfiles.find(item => item.name === args.name)
+        if (!profile) throw new Error('Profile unavailable.')
+        this.demoPrevious = this.demoDsp; this.demoDsp = profile.output.dsp; this.demoActive = profile.name
+        return this.demoListeningProfiles()
+      }
+      case 'undoListeningProfile':
+        if (this.demoPrevious) this.demoDsp = this.demoPrevious
+        this.demoPrevious = null; this.demoActive = null
+        return this.demoListeningProfiles()
       case 'signalReport': return { report: { verdict: 'Processed PCM', exactAtOutput: false,
         explanation: 'Synthetic catalog signal path.', outputSummary: 'Shared binaural · 48 kHz',
         stages: [{ name: 'Source', summary: 'FLAC · 96 kHz', detail: 'Synthetic fixture' },

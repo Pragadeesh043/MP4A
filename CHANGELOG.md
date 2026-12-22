@@ -1,5 +1,30 @@
 # Changelog
 
+## v1.0.13
+
+### Added
+
+- Add named listening profiles for headphones, IEMs, DACs, and speakers. Profiles save the output route, volume, EQ, crossfeed, loudness settings, and FIR choice, with confirmation before applying and an undo action.
+- Add an offline headphone and IEM catalog based on attributed OPRA corrections. Search for an exact model, choose a published correction, preview the modeled software EQ response, and save it as a profile.
+- Add approximate level-matched EQ comparison on processed routes and a guided Room EQ Wizard PCM WAV import with validation and a separate apply step.
+
+### Changed
+
+- Put listening profiles in the DSP window beside Manual DSP, with clearer search results, preview, profile cards, and in-window confirmation.
+- Prepare changed DSP filters away from the audio render thread. Reserve conservative preamp headroom and enable the limiter when applying a guided FIR import.
+
+### Notes
+
+- Passive headphones cannot be detected automatically. OPRA's bundled correction catalog does not contain raw measured response or target samples; its graph shows a simulated software response, not a measurement of your headphones.
+- Direct PCM and native DSD keep their DSP bypass. EQ comparison requires an explicitly selected processed route. Automatic room measurement and filter generation are not included.
+
+## v1.0.12
+
+### Changed
+
+- Bundle the reviewed shared LGPL FFmpeg 8.0.3 build with its corresponding source and notices.
+- Improve FIR comparison, DSP apply behavior, processing-state reporting, and decoder diagnostics.
+
 ## v1.0.11
 
 ### Audio and playback

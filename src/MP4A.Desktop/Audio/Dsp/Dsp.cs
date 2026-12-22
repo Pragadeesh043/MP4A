@@ -125,6 +125,10 @@ internal struct Filter(double b0, double b1, double b2, double a1, double a2)
 
 internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
 {
+    private sealed record PreparedFilters(DspSettings Settings, StereoFilters Filters);
+    private PreparedFilters? prepared;
+    public void Prepare(DspSettings settings) => Volatile.Write(ref prepared,
+        new PreparedFilters(settings, new StereoFilters(rate, settings)));
     private DspSettings? active, previous;
     private StereoFilters? filters, oldFilters;
     private int fadeRemaining;
@@ -144,7 +148,9 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
         {
             previous = active;
             oldFilters = filters;
-            filters = new StereoFilters(rate, settings);
+            var ready = Volatile.Read(ref prepared);
+            filters = ready is not null && ReferenceEquals(ready.Settings, settings)
+                ? ready.Filters : new StereoFilters(rate, settings);
             active = settings;
             fadeRemaining = previous is null ? 0 : fadeFrames;
         }

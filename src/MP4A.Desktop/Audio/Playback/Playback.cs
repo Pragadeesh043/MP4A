@@ -147,6 +147,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
             : WaveFormat.CreateIeeeFloatWaveFormat(rate, 2));
         ImpulsePath = IsProcessed ? options.ImpulsePath : null;
         dsp = new StereoDsp(rate, ImpulsePath is not null ? ImpulseResponse.Load(ImpulsePath, rate) : null);
+        dsp.Prepare(settings);
         var resampler = IsRaw ? null : options.ResamplingFilter(rate);
         var cavern = tryCavern ? CavernSource.TryOpen(track, offset, options.Preparation) : null;
         IsCavernLive = cavern is not null;
@@ -358,7 +359,11 @@ internal sealed class Playback : IWaveProvider, IDisposable
     {
         var previous = Volatile.Read(ref controls);
         if (!ReferenceEquals(previous.Dsp, updated) || previous.DigitalVolume != newVolume)
+        {
+            if (!ReferenceEquals(previous.Dsp, updated))
+                dsp.Prepare(updated);
             Volatile.Write(ref controls, new ProcessingControls(updated, newVolume));
+        }
     }
 
     internal ProcessingSnapshot ReadProcessing(out bool applied, out bool pending)

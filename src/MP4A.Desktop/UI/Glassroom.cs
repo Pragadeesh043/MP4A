@@ -267,6 +267,9 @@ public sealed partial class MainWindow
                     "issues" => "https://github.com/Pragadeesh043/MP4A/issues",
                     "cavern" => "https://github.com/VoidXH/Cavern",
                     "cavernLicense" => "https://github.com/VoidXH/Cavern/blob/master/LICENSE.md",
+                    "opra" => "https://github.com/opra-project/OPRA",
+                    "opraLicense" => "https://github.com/opra-project/OPRA/blob/0b88ecd4e2bef7cf69fd5d50f1d06fb586c10865/LICENSE.md",
+                    "opraNotices" => "https://github.com/opra-project/OPRA/blob/0b88ecd4e2bef7cf69fd5d50f1d06fb586c10865/THIRD_PARTY_LICENSES.md",
                     _ => throw new InvalidOperationException("Unknown repository page.")
                 };
                 if (!await Windows.System.Launcher.LaunchUriAsync(new Uri(destination)))
@@ -399,6 +402,14 @@ public sealed partial class MainWindow
                 return ReadDsp();
             case "editDsp":
                 return await EditDsp(args);
+            case "listeningProfiles":
+                return ReadListeningProfiles();
+            case "saveListeningProfile":
+                return SaveListeningProfile(args);
+            case "applyListeningProfile":
+                return await ApplyListeningProfile(args);
+            case "undoListeningProfile":
+                return await UndoListeningProfile();
             case "listenSignal":
                 return ListenSignal(args.GetProperty("enabled").GetBoolean());
             case "inspectChannel":

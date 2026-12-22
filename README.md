@@ -4,7 +4,7 @@
 
 [**Download for Windows 11 x64**](https://github.com/Pragadeesh043/MP4A/releases/latest) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/Pragadeesh043/MP4A/issues) · [Privacy policy](PRIVACY.md)
 
-v1.0.11 adds audio output tools, a live spectrogram, and clearer player guidance. See the [changelog](CHANGELOG.md) and [audio notes](docs/audio.md) for details.
+v1.0.13 adds offline headphone EQ discovery and named listening profiles inside the DSP window, with safe preview, comparison, and rollback. See the [changelog](CHANGELOG.md) and [listening-profile guide](docs/listening-profiles.md) for details.
 
 ### Technology
 

@@ -1,4 +1,4 @@
-import type { BookletAsset, BookletPage, Dsp, DspAction, DspView, LibrarySettings, LiveSignal,
+import type { BookletAsset, BookletPage, Dsp, DspAction, DspView, LibrarySettings, ListeningProfilesView, LiveSignal,
   ImportResults, MetadataEdits, OutputConfiguration, OutputProfile, PlaybackHealthEvent, SignalReport, SmartFilter, TrackDetails } from './desktop'
 export type { OutputConfiguration, OutputProfile } from './desktop'
 
@@ -74,7 +74,7 @@ export type Commands = {
   importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number; remote?: number } | null }
   exportPlaylist: { args: { id: string }; result: null }
   appInfo: { args: Record<string, never>; result: { version: string | null; cavernAvailable?: boolean } }
-  openRepository: { args: { page: 'repository' | 'releases' | 'issues' | 'cavern' | 'cavernLicense' }; result: null }
+  openRepository: { args: { page: 'repository' | 'releases' | 'issues' | 'cavern' | 'cavernLicense' | 'opra' | 'opraLicense' | 'opraNotices' }; result: null }
   state: { args: Record<string, never>; result: Playback }
   library: { args: LibraryQuery; result: Page }
   featuredAlbums: { args: Record<string, never>; result: Album[] }
@@ -112,6 +112,10 @@ export type Commands = {
   bookletPage: { args: { id: string; index: number; page: number }; result: BookletPage }
   dsp: { args: Record<string, never>; result: DspView }
   editDsp: { args: { action: DspAction; name?: string; settings?: Dsp }; result: DspView }
+  listeningProfiles: { args: Record<string, never>; result: ListeningProfilesView }
+  saveListeningProfile: { args: { name: string; headphone: string; eqSource: string; target: string; dsp: Dsp }; result: ListeningProfilesView }
+  applyListeningProfile: { args: { name: string; confirmed: boolean }; result: ListeningProfilesView }
+  undoListeningProfile: { args: Record<string, never>; result: ListeningProfilesView }
   listenSignal: { args: { enabled: boolean }; result: LiveSignal | null }
   inspectChannel: { args: { channel: number }; result: null }
   signalReport: { args: Record<string, never>; result: SignalReport | null }
