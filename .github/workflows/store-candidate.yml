@@ -1,0 +1,63 @@
+name: Windows Store candidate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: windows-2025
+    environment: store-candidate
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - name: Stage reviewed FFmpeg input
+        shell: pwsh
+        env:
+          FFMPEG_BUNDLE_URL: ${{ vars.FFMPEG_BUNDLE_URL }}
+          FFMPEG_BUNDLE_SHA256: ${{ vars.FFMPEG_BUNDLE_SHA256 }}
+          FFMPEG_APPROVED_BINARIES: ${{ vars.FFMPEG_APPROVED_BINARIES }}
+        run: |
+          $uri = [uri]$env:FFMPEG_BUNDLE_URL
+          if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or
+              $env:FFMPEG_BUNDLE_SHA256 -notmatch '^[a-fA-F0-9]{64}$' -or
+              [string]::IsNullOrWhiteSpace($env:FFMPEG_APPROVED_BINARIES)) {
+            throw 'Configure the reviewed FFmpeg ZIP URL, ZIP hash and binary inventory on the store-candidate environment.'
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'approved-ffmpeg.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ine $env:FFMPEG_BUNDLE_SHA256) {
+            throw 'FFmpeg archive hash mismatch.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath .verify/store-ffmpeg
+          Set-Content -LiteralPath .verify/store-approved.sha256 -Value $env:FFMPEG_APPROVED_BINARIES
+      - name: Build Store candidate
+        shell: pwsh
+        run: |
+          ./build-store.ps1 -OutputDirectory artifacts/Store-Candidate -FFmpegDirectory .verify/store-ffmpeg -ApprovedFFmpegChecksums .verify/store-approved.sha256
+      - name: Test bridge and decoded audio fixtures
+        shell: pwsh
+        run: |
+          node tests/test-desktop-bridge.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:MP4ADevBuild = 'true'
+          ./build.ps1 -NoRestore -OutputDirectory artifacts/Store-Regression -FFmpegDirectory .verify/store-ffmpeg
+          ./tests/Test-Playback.ps1 -AppDirectory artifacts/Store-Regression
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: mp4a-store-candidate
+          if-no-files-found: error
+          path: |
+            artifacts/Store-Candidate/*.msix
+            artifacts/Store-Candidate/*.sha256
+            artifacts/Store-Candidate/MP4A-Store-Tile-300.png

@@ -3,12 +3,14 @@ namespace Soundroom;
 internal sealed class FFmpegFailure : IOException
 {
     public Track? Track { get; }
+    public int ExitCode { get; }
 
     public FFmpegFailure(string executable, int exitCode, string stderr, Track? track = null)
         : base(Describe(stderr, track?.Codec),
             new IOException($"{executable} exited with code {exitCode}.\n{stderr.Trim()}"))
     {
         Track = track;
+        ExitCode = exitCode;
     }
 
     private static string Describe(string error, string? codec)

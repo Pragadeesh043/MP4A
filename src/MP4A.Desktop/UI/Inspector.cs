@@ -4,6 +4,7 @@ namespace Soundroom;
 
 public sealed partial class MainWindow
 {
+    private string? impulseDetails;
     private object ReadDsp(DspSettings? preview = null)
     {
         var settings = preview ?? dsp;
@@ -16,7 +17,7 @@ public sealed partial class MainWindow
                 settings.Enabled ? preamp + filters.Sum(filter => filter.Response(
                     Math.Min(20 * Math.Pow(1000, index / 119.0), rate / 2.0), rate)) : 0).ToArray();
         }
-        return new { settings = settings with { ImpulsePath = null }, impulse = Path.GetFileName(dsp.ImpulsePath),
+        return new { settings = settings with { ImpulsePath = null }, impulse = Path.GetFileName(dsp.ImpulsePath), impulseDetails,
             curvePresets = GraphicEqPreset.All,
             presets = library.Presets().Keys.Order().ToArray(), left = Response(EqChannel.Left), right = Response(EqChannel.Right),
             bypassed = playback is { IsProcessed: false } };
@@ -35,7 +36,7 @@ public sealed partial class MainWindow
                 ValidateDsp(settings);
                 if (action == "preview")
                     return ReadDsp(settings);
-                await ApplyDsp(settings with { ImpulsePath = dsp.ImpulsePath });
+                await ApplyDsp(settings with { ImpulsePath = dsp.ImpulsePath, ImpulseBypassed = dsp.ImpulseBypassed });
                 break;
             case "reset":
                 await ApplyDsp(DspSettings.Flat());
@@ -61,10 +62,22 @@ public sealed partial class MainWindow
                 break;
             case "impulse":
                 if (await PickFile(".wav") is { } wav)
-                    await ApplyDsp(dsp with { ImpulsePath = wav.Path });
+                {
+                    int rate = playback?.WaveFormat.SampleRate ?? 48000;
+                    var impulse = await Task.Run(() => ImpulseResponse.Load(wav.Path, rate));
+                    double peak = impulse.Left.Concat(impulse.Right).Max(value => Math.Abs(value));
+                    await ApplyDsp(dsp with { ImpulsePath = wav.Path, ImpulseBypassed = false });
+                    impulseDetails = $"{impulse.Left.Length:N0} taps at {rate:N0} Hz · peak {peak:0.###}";
+                }
+                break;
+            case "toggleImpulse":
+                if (dsp.ImpulsePath is null)
+                    throw new InvalidOperationException("Load a FIR WAV before comparing the signal.");
+                await ApplyDsp(dsp with { ImpulseBypassed = !dsp.ImpulseBypassed });
                 break;
             case "clearImpulse":
-                await ApplyDsp(dsp with { ImpulsePath = null });
+                impulseDetails = null;
+                await ApplyDsp(dsp with { ImpulsePath = null, ImpulseBypassed = false });
                 break;
             default:
                 throw new InvalidOperationException("Unknown DSP action.");
@@ -95,7 +108,10 @@ public sealed partial class MainWindow
         bool impulseChanged = dsp.ImpulsePath != settings.ImpulsePath;
         dsp = settings;
         if (impulseChanged)
+        {
+            impulseDetails = null;
             await RestartPlaybackAsync();
+        }
         else
             playback?.Update(dsp, DigitalVolume());
     }

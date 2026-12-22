@@ -1,0 +1,7 @@
+# Memory and ownership
+
+Audio/Playback/AudioBuffer.cs:5–35 creates fixed byte arrays with per-slot transition lists and references to snapshots. Slots remain live through release until overwritten. The 16 MiB cap in Playback.cs:371 covers block payload only. At 48 kHz stereo float32, 94 shared blocks use 385,024 bytes and 141 Cavern blocks use 577,536 bytes. Playback.cs:139–144 also retains input, source, rendered and packed arrays, meters and DSP state.
+
+AudioSource.cs:58–90,228–305 budgets optional decoded playback at 256 MiB by default, clamped to 16–1024 MiB per source. Aligned pinned chunks are at most 64 KiB. A one-hour 192 kHz stereo float64 stream would require 11,059,200,000 bytes decoded, so a correct duration estimate selects streaming. At 48 kHz stereo float64 the default budget holds roughly 350 seconds before rounding. Underestimated duration can consume the budget then reopen the decoder. R10.
+
+Transfers include pipe → input → doubles → packed → ring → output scratch → device. Raw integer data also gets a meter copy (R6). C# ownership uses IDisposable, using and finally. HRTF native handles are explicitly released (Audio/Dsp/Spatial.cs:47–123). ASIO reuses scratch buffers. No managed smart-pointer requirement. Native leak freedom, pinned heap fragmentation, SIMD alignment, peak working set and driver pointer lifetime **Not verified**. Profile both the host and child processes.

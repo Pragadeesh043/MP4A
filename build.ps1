@@ -67,6 +67,8 @@ if ($Installer) {
         $appVersion = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $payload 'MP4A.exe')).FileVersion
         & $compiler "/DAPP_PAYLOAD=$payload" "/DAPP_VERSION=$appVersion" "/DUNINSTALL_FILES=$uninstallFiles" "/DSETUP_FILE=$temporarySetup" $installerScript
         if ($LASTEXITCODE -ne 0) { throw "Installer build failed with exit code $LASTEXITCODE." }
+        & (Join-Path $PSScriptRoot 'packaging\Write-BuildEvidence.ps1') -Payload $payload -Installer $temporarySetup `
+            -ReportDirectory (Join-Path $setupDirectory 'release-evidence') -Dotnet $dotnet
         New-Item -ItemType Directory -Path (Split-Path -Parent $setup) -Force | Out-Null
         Move-Item -LiteralPath $temporarySetup -Destination $setup -Force
         Write-Output $setup

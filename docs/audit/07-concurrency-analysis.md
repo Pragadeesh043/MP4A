@@ -1,0 +1,7 @@
+# Thread ownership and synchronization
+
+The dispatcher serializes UI commands. StartAsync constructs a session off-thread, checks staleness and dispatches completion using session identity (UI/MainWindow.xaml.cs:385–460). AudioSource prefetch runs separately, publishes pending under gate and handles cancellation (Audio/Playback/AudioSource.cs:99–130,183–224). Its bounded prefetch wait during active buffered playback is derived from reserve and capped at 125 ms (Playback.cs:497–499). A delayed decoder can prevent seamless joining.
+
+Produce owns writeIndex and block contents until Publish. One reader owns readIndex and intra-block offsets. Volatile publication and release order slot reuse (AudioBuffer.cs:15–35). Queued samples two counters separately, suitable as an approximate pressure signal. Concurrent consumers or producers would violate this ownership. Playback.cs:319–341 publishes immutable controls and signal references separately. Multi-field atomic snapshots across UI reads are **Not verified**.
+
+PCM uses a dedicated highest-priority thread, shared mode registers MMCSS, exclusive skips registration (PcmWasapiOut.cs:42–55). ASIO delegates scheduling to the driver. Cavern renders on the producer under static LayoutLock, no dedicated spatial worker in this path. Scanner work checks playback reserves (UI/MusicSources.cs:245–269). R2, R5, R7 and R8 cover lock contention, scheduling and cancellation. Verify with seek/close and unplug loops under CPU pressure.

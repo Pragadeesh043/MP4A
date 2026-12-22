@@ -309,7 +309,8 @@ public sealed partial class MainWindow
                         _ = owner.RunUiAction("Loading widget artwork", () => LoadArtworkAsync(selected));
                 }
                 bool loaded = selected is not null;
-                previous.Enabled = play.Enabled = next.Enabled = loaded;
+                previous.Enabled = play.Enabled = loaded;
+                next.Enabled = owner.NextAvailability() ?? (loaded || owner.webQueued.Length > 0);
                 play.SetPlaying(owner.playbackRequested);
             }
             catch (Exception error)

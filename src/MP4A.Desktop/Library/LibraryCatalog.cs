@@ -237,14 +237,27 @@ internal sealed partial class Library
         return new(ReadTracks(cmd), total);
     }
 
-    public LibraryPage AlbumPage(LibraryQuery query, int offset, int limit, bool featured = false, string[]? previousAlbum = null)
+    public LibraryPage AlbumPage(LibraryQuery query, int offset, int limit, bool featured = false, string[]? previousAlbum = null,
+        bool titleOnly = false)
     {
         using var db = Open();
         using var transaction = db.BeginTransaction(deferred: true);
         using var cmd = db.CreateCommand();
         cmd.Transaction = transaction;
+        string title = titleOnly ? query.Search : "";
+        if (title.Length > 0)
+            query = query with { Search = "" };
         string where = Where(cmd, query) + " AND c.has_album=1";
-        cmd.CommandText = $"SELECT count(*) FROM (SELECT 1 FROM track_catalog c WHERE {where} GROUP BY c.album,c.edition)";
+        string from = "track_catalog c";
+        if (title.Length > 0)
+        {
+            db.CreateFunction<string, string, bool>("contains_album_title",
+                (name, search) => name.Contains(search, StringComparison.OrdinalIgnoreCase), isDeterministic: true);
+            from += " JOIN track_sort s ON s.key=c.key";
+            where += " AND contains_album_title(s.album_name,$title)";
+            cmd.Parameters.AddWithValue("$title", title);
+        }
+        cmd.CommandText = $"SELECT count(*) FROM (SELECT 1 FROM {from} WHERE {where} GROUP BY c.album,c.edition)";
         int total = Convert.ToInt32(cmd.ExecuteScalar());
         string order = featured ? "random()" : "r.album COLLATE NOCASE,r.edition COLLATE NOCASE,r.key";
         if (featured && total > limit && previousAlbum is [string album, string edition])
@@ -258,7 +271,7 @@ internal sealed partial class Library
             WITH ranked AS (
                 SELECT c.key, c.album, c.edition,
                     row_number() OVER (PARTITION BY c.album,c.edition ORDER BY c.disc,c.number,c.title,c.key) AS slot
-                FROM track_catalog c WHERE {where}
+                FROM {from} WHERE {where}
             )
             SELECT t.data FROM ranked r JOIN tracks t ON t.path=r.key
             WHERE r.slot=1 ORDER BY {order}

@@ -33,6 +33,8 @@ public partial class App : Application
     {
         AppInstance? instance = null;
         AppActivationArguments? activation = null;
+        string[] commandLine = Environment.GetCommandLineArgs()[1..];
+        bool restoreRequested = commandLine.FirstOrDefault() == "--restore-library-backup";
         var dispatcher = DispatcherQueue.GetForCurrentThread();
         try
         {
@@ -42,16 +44,31 @@ public partial class App : Application
             instance = AppInstance.FindOrRegisterForKey("MP4A-" + key);
             if (!instance.IsCurrent && activation is not null)
             {
-                await instance.RedirectActivationToAsync(activation);
-                Exit();
-                return;
+                if (!restoreRequested)
+                {
+                    await instance.RedirectActivationToAsync(activation);
+                    Exit();
+                    return;
+                }
             }
             if (instance.IsCurrent)
                 instance.Activated += (_, received) => dispatcher.TryEnqueue(() => ActivateFiles(ReadPaths(received)));
         }
         catch (Exception error) { Diagnostics.Write("Redirecting MP4A activation", error); }
 
-        try { window = new MainWindow(); }
+        try
+        {
+            if (restoreRequested)
+            {
+                if (commandLine.Length != 2)
+                    throw new ArgumentException("Usage: MP4A.exe --restore-library-backup <backup-file-name.db>");
+                if (instance?.IsCurrent != true)
+                    throw new InvalidOperationException("Close MP4A for this profile before restoring a library backup.");
+                LibraryRecovery.Restore(Diagnostics.DataDirectory, commandLine[1]);
+                Diagnostics.RecordHealth(Diagnostics.HealthEvent.LibraryRestoreCompleted);
+            }
+            window = new MainWindow();
+        }
         catch (Exception error)
         {
             window = new Window
@@ -66,6 +83,8 @@ public partial class App : Application
             };
         }
         window.Activate();
+        if (restoreRequested)
+            return;
         var paths = ReadPaths(activation);
         if (paths.Length == 0)
             paths = Environment.GetCommandLineArgs()[1..];

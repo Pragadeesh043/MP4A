@@ -11,7 +11,7 @@ export type PlaybackHealthEvent = { time: string; event: string; detail: string;
 export type OutputProfile = {
   route: number; volumeMode: number; memory: boolean; memoryLimitMiB: number; targetRate: number
   outputBits: number; sharper: boolean; dopConfirmed: boolean; minimumPhase: boolean; asioDriver: string | null
-  pauseFadeMilliseconds: number; cavernAtmos?: boolean
+  pauseFadeMilliseconds: number; cavernAtmos?: boolean; strictPcm?: boolean; matrixHeadroom?: boolean
 }
 export type OutputConfiguration = {
   devices: { id: string; name: string; rate: number; channels: number; hardwareVolume: boolean }[]
@@ -40,25 +40,28 @@ export type BookletAsset = { name: string; pdf: boolean }
 export type BookletPage = { url: string; page: number; pages: number }
 export type EqBand = { frequency: number; gain: number; q: number; shape: number; channel: number; active: boolean }
 export type Dsp = {
+  impulseBypassed?: boolean
   enabled: boolean; preamp: number; bass: number; width: number; crossfeed: number; balance: number
   invert: boolean; dither: number; normalization: number; headroom: number; limiter: boolean
   parametric: EqBand[]; graphic: number[]
   graphicPreset?: string | null
+  subsonicFilter?: boolean
 }
 export type GraphicEqPreset = {
   id: string; label: string; gains: number[]; trimDb: number; isFlat: boolean; telephone: boolean
 }
 export type DspView = {
-  settings: Dsp; impulse: string | null; presets: string[]; curvePresets: GraphicEqPreset[]
+  settings: Dsp; impulse: string | null; impulseDetails?: string | null; presets: string[]; curvePresets: GraphicEqPreset[]
   left: number[]; right: number[]; bypassed: boolean
 }
-export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'impulse' | 'clearImpulse'
+export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'impulse' | 'clearImpulse' | 'toggleImpulse'
 export type Meter = { peak: number; rms: number; clips: number }
 export type LiveSignal = {
   trackId?: string
   source: Meter[]; output: Meter[]; waveform: number[]; waveChannel: number; truePeak: number | null
   lufs: number | null; correlation: number | null; phase: { side: number; mid: number }[] | null
   limiterReductionDb: number | null; spectrum: number[]; sourceChannels: string[]; outputChannels: string[]
+  processingLoad?: number
 }
 export type SignalReport = {
   report: { verdict: string; exactAtOutput: boolean; explanation: string; outputSummary: string

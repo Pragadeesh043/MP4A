@@ -41,6 +41,13 @@ internal static class CavernSource
                     if (result == Initialization.Ready)
                         return source;
                 }
+                catch (Cavern.Format.Exceptions.UnsupportedFeatureException)
+                {
+                    // A valid channel mix can use coding features the object renderer lacks.
+                    source.Dispose();
+                    preparation.ThrowIfCancellationRequested();
+                    return null;
+                }
                 catch
                 {
                     source.Dispose();
@@ -82,6 +89,41 @@ internal static class CavernSource
         private long skip, remaining;
         private int cursor, length, canceled;
         private bool firstBatch = true;
+        private char[] packetText = new char[16384];
+        private readonly char[] packetBuffer = new char[8192];
+        private int begin, end;
+        private double? lastPts;
+        private long parseTicks, waitTicks, packetCount, discontinuities;
+
+        private ReadOnlySpan<char> PacketLine()
+        {
+            int length = 0;
+            while (true)
+            {
+                if (begin == end)
+                {
+                    begin = 0;
+                    end = packets.StandardOutput.Read(packetBuffer, 0, packetBuffer.Length);
+                    if (end == 0)
+                        return packetText.AsSpan(0, length);
+                }
+                int newline = Array.IndexOf(packetBuffer, (char)10, begin, end - begin);
+                int stop = newline < 0 ? end : newline;
+                int required = length + stop - begin;
+                if (required > 512 * 1024)
+                    throw new InvalidDataException("Compressed audio packet exceeds the input limit.");
+                if (required > packetText.Length)
+                    Array.Resize(ref packetText, packetText.Length * 2);
+                packetBuffer.AsSpan(begin, stop - begin).CopyTo(packetText.AsSpan(length));
+                length = required;
+                begin = stop;
+                if (newline >= 0)
+                {
+                    begin++;
+                    return packetText.AsSpan(0, length);
+                }
+            }
+        }
 
         public LiveSource(Track track, double offset, double prerollSeconds)
         {
@@ -92,7 +134,7 @@ internal static class CavernSource
             packets = Media.Start("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
                 "-read_intervals", preroll + "%", "-select_streams", "a:0", "-show_packets",
                 "-show_data", "-show_entries", "packet=pts_time,size,data", "-of", "compact", "-i", track.Path);
-            errors = packets.StandardError.ReadToEndAsync();
+            errors = MediaLimits.CaptureAsync(packets.StandardError);
         }
 
         public Initialization Initialize()
@@ -103,6 +145,9 @@ internal static class CavernSource
             skip = Math.Max(0, target - (long)Math.Round(pts * Rate));
             var decoder = new EnhancedAC3Decoder(new BlockBuffer<byte>(() => ReadPacket(out _), null, first));
             var candidate = new EnhancedAC3Renderer(decoder);
+            // This Cavern build creates a disposable JOC applier only for object streams.
+            // Dispose unconditionally dereferences it. Channel-only candidates own managed
+            // arrays only, so release the packet process without calling that override.
             if (!candidate.HasObjects)
                 return Initialization.NoObjects;
             renderer = candidate;
@@ -123,8 +168,9 @@ internal static class CavernSource
             pts = 0;
             if (Volatile.Read(ref canceled) != 0)
                 return null;
-            string? line = packets.StandardOutput.ReadLine();
-            if (line is null)
+            var fields = PacketLine();
+            long started = Stopwatch.GetTimestamp();
+            if (fields.IsEmpty)
             {
                 packets.WaitForExit();
                 if (packets.ExitCode != 0 && Volatile.Read(ref canceled) == 0)
@@ -133,7 +179,7 @@ internal static class CavernSource
             }
             // FFprobe compact output escapes each hexdump row as a literal backslash followed by n.
             const string prefix = "packet|pts_time=";
-            var fields = line.AsSpan();
+
             int sizeField = fields.IndexOf("|size=", StringComparison.Ordinal);
             int dataField = fields.IndexOf("|data=", StringComparison.Ordinal);
             if (!fields.StartsWith(prefix, StringComparison.Ordinal) || sizeField <= prefix.Length || dataField <= sizeField + 6 ||
@@ -143,6 +189,11 @@ internal static class CavernSource
                 throw new InvalidDataException("Cavern could not read the compressed audio packet.");
             var data = new byte[size];
             int row = dataField + 6;
+            // Reuse the address marker across every hexdump row.
+            Span<char> marker = stackalloc char[11];
+            marker[0] = '\\';
+            marker[1] = 'n';
+            marker[10] = ':';
             for (int written = 0; written < size;)
             {
                 if (row + 12 >= fields.Length || !fields[row..].StartsWith("\\n", StringComparison.Ordinal) ||
@@ -161,13 +212,18 @@ internal static class CavernSource
                 }
                 if (written < size)
                 {
-                    string marker = $"\\n{written:x8}:";
+                    written.TryFormat(marker[2..10], out _, "x8", CultureInfo.InvariantCulture);
                     int next = fields[Math.Min(hex + 40, fields.Length)..].IndexOf(marker, StringComparison.Ordinal);
                     if (next < 0)
                         throw new InvalidDataException("Cavern received a truncated packet dump.");
                     row = hex + 40 + next;
                 }
             }
+            if (lastPts is double previous && (pts < previous || pts - previous > .033))
+                discontinuities++;
+            lastPts = pts;
+            packetCount++;
+            parseTicks += Stopwatch.GetTimestamp() - started;
             return data;
         }
 
@@ -179,8 +235,10 @@ internal static class CavernSource
                 int frames = updates * UpdateFrames;
                 float[] samples;
                 int channels;
+                long waiting = Stopwatch.GetTimestamp();
                 lock (LayoutLock)
                 {
+                    waitTicks += Stopwatch.GetTimestamp() - waiting;
                     samples = listener!.Render(updates);
                     channels = Listener.Channels.Length;
                 }
@@ -214,8 +272,10 @@ internal static class CavernSource
         public void Dispose()
         {
             Cancel();
-            renderer?.Dispose();
-            packets.Dispose();
+            try { renderer?.Dispose(); }
+            finally { packets.Dispose(); }
+            if (discontinuities > 0 || Environment.GetEnvironmentVariable("MP4A_TRACE_CAVERN") == "1")
+                Diagnostics.Write("Spatial playback", $"Packets {packetCount}, timestamp anomalies {discontinuities}, parser ms {parseTicks * 1000d / Stopwatch.Frequency:F2}, lock wait ms {waitTicks * 1000d / Stopwatch.Frequency:F2}.");
         }
     }
 #endif

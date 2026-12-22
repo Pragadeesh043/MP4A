@@ -44,13 +44,14 @@ export type Playback = {
   queue: Track[]
   queueIndex: number
   liveSignal?: boolean
-  desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; queueRevision: number; output: string; shuffled: boolean; repeatOne?: boolean; fullscreen?: boolean; customCaption?: boolean
+  desktop?: { status: string; volumeEnabled: boolean; catalogRevision: number; queueRevision: number; output: string; shuffled: boolean; repeatOne?: boolean; fullscreen?: boolean; customCaption?: boolean; canGoNext?: boolean | null
     signalPath?: { mode: string; dsp: boolean; pcmRate?: number | null } | null; mediaToolsAvailable?: boolean; canResumeSource?: boolean }
 }
 
 export type LibraryQuery = {
   kind: 'albums' | 'tracks' | 'playlists'
   query?: string
+  albumTitleOnly?: boolean
   albumId?: string
   playlistId?: string
   playlistCandidates?: boolean
@@ -70,7 +71,7 @@ export type Commands = {
   resetLibrary: { args: Record<string, never>; result: null }
   taskbarWidget: { args: Record<string, never>; result: boolean }
   toggleTaskbarWidget: { args: Record<string, never>; result: boolean }
-  importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number } | null }
+  importPlaylist: { args: Record<string, never>; result: { playlist: Playlist; skipped: number; remote?: number } | null }
   exportPlaylist: { args: { id: string }; result: null }
   appInfo: { args: Record<string, never>; result: { version: string | null; cavernAvailable?: boolean } }
   openRepository: { args: { page: 'repository' | 'releases' | 'issues' | 'cavern' | 'cavernLicense' }; result: null }
@@ -90,6 +91,7 @@ export type Commands = {
   theme: { args: { dark: boolean }; result: null }
   desktop: { args: { action: DesktopAction }; result: null }
   outputSettings: { args: Record<string, never>; result: OutputConfiguration }
+  probeOutput: { args: { id: string }; result: { formats: { rate: number; bits: number; channels: number }[]; note: string } }
   selectOutput: { args: { id: string }; result: null }
   saveOutput: { args: { id: string; profile: OutputProfile }; result: null }
   librarySettings: { args: Record<string, never>; result: LibrarySettings }
@@ -104,6 +106,8 @@ export type Commands = {
   trackDetails: { args: { id: string }; result: TrackDetails }
   rateTrack: { args: { id: string; rating: number }; result: null }
   analyzeTrack: { args: { id: string; edition: boolean }; result: null }
+  sourceQuality: { args: { id: string; request: string }; result: { summary: string; bandwidth: string; precision: string } | null }
+  cancelSourceQuality: { args: { request: string }; result: null }
   booklet: { args: { id: string }; result: BookletAsset[] }
   bookletPage: { args: { id: string; index: number; page: number }; result: BookletPage }
   dsp: { args: Record<string, never>; result: DspView }
@@ -151,13 +155,15 @@ class DesktopBridge implements Bridge {
   }
 
   request<K extends Command>(method: K, args: Commands[K]['args']): Promise<Commands[K]['result']> {
+    if (this.pending.size >= (method === 'state' ? 65 : 64))
+      return Promise.reject(new Error('The player is busy. Wait for an operation to finish and try again.'))
     const id = ++this.nextId
-    const timeout = method === 'analyzeTrack' || method === 'importPlaylist' || method === 'exportPlaylist' ? 1_800_000
+    const timeout = method === 'analyzeTrack' || method === 'sourceQuality' || method === 'importPlaylist' || method === 'exportPlaylist' ? 1_800_000
       : ['library', 'featuredAlbums', 'play', 'seek', 'next', 'previous', 'jump', 'selectOutput', 'saveOutput', 'editDsp', 'booklet'].includes(method) ? 120_000 : 8000
     return new Promise<unknown>((resolve, reject) => {
       const timer = window.setTimeout(() => {
         this.pending.delete(id)
-        reject(new Error('The desktop player did not respond.'))
+        reject(new Error('The desktop player did not confirm this request. Check the current state before trying again.'))
       }, timeout)
       const cleanup = () => {
         window.clearTimeout(timer)

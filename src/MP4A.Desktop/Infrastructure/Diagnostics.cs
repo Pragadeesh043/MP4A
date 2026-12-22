@@ -6,6 +6,11 @@ namespace Soundroom;
 internal static class Diagnostics
 {
     private static readonly object Gate = new();
+    private static readonly Guid HealthSession = Guid.NewGuid();
+    internal enum HealthEvent { GlassroomReady, GlassroomFailed, LibraryResetCompleted, LibraryRestoreCompleted }
+
+    public static void RecordHealth(HealthEvent healthEvent) =>
+        Write("Health", $"event={healthEvent};session={HealthSession:N};version={typeof(Diagnostics).Assembly.GetName().Version}");
     public static string DataDirectory { get; } =
         Environment.GetEnvironmentVariable("MP4A_DATA_DIRECTORY") is { Length: > 0 } isolated
             ? Path.GetFullPath(isolated)
@@ -35,7 +40,9 @@ internal static class Diagnostics
         return $"{operation}: {(line.Length > 320 ? line[..320] + "…" : line)}";
     }
 
-    public static void Write(string operation, Exception error) => Write(operation, error.ToString());
+    public static void Write(string operation, Exception error) =>
+        Write(operation, $"error={error.GetType().Name};hresult=0x{error.HResult:X8}" +
+            (error is FFmpegFailure media ? $";exitCode={media.ExitCode}" : ""));
 
     public static void Write(string operation, string detail)
     {

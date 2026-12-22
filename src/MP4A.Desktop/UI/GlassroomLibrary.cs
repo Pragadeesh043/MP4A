@@ -84,7 +84,8 @@ public sealed partial class MainWindow
         {
             if (kind == "albums")
             {
-                var page = library.AlbumPage(query, offset, limit);
+                bool titleOnly = args.TryGetProperty("albumTitleOnly", out var title) && title.ValueKind == JsonValueKind.True;
+                var page = library.AlbumPage(query, offset, limit, titleOnly: titleOnly);
                 bool browse = !discover;
                 var covers = thumbnails.ReadCovers(page.Tracks.Select(item => CoverKey(item, browse)));
                 return new { items = page.Tracks.Select(item => ToWebAlbum(item, covers.GetValueOrDefault(CoverKey(item, browse)), browse)).ToArray(), page.Total };
@@ -263,7 +264,7 @@ public sealed partial class MainWindow
                 string headers = cors +
                     (stream is null ? "Cache-Control: no-store" : $"Content-Type: {type}\r\nCache-Control: " +
                         (assetRequest ? "max-age=31536000, immutable" : "no-store"));
-                if (!string.IsNullOrEmpty(preview))
+                if (WebArtworkHeaders.SafePreview(preview))
                     headers += $"\r\nAccess-Control-Expose-Headers: X-Artwork-Preview\r\nX-Artwork-Preview: {preview}";
                 args.Response = stream is not null
                     ? sender.Environment.CreateWebResourceResponse(stream, 200, "OK", headers)

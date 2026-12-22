@@ -22,6 +22,8 @@ internal sealed record DspSettings(bool Enabled, double Preamp, double Bass, dou
     public bool Limiter { get; init; }
     public string? GraphicPreset { get; init; }
     public string? ImpulsePath { get; init; }
+    public bool ImpulseBypassed { get; init; }
+    public bool SubsonicFilter { get; init; }
     internal GraphicEqPreset? Curve => GraphicEqPreset.Find(GraphicPreset);
     internal bool PresetPeakProtection => Curve is { IsFlat: false };
     internal double PresetTrimDb => Curve?.TrimDb ?? 0;
@@ -37,6 +39,8 @@ internal sealed record DspSettings(bool Enabled, double Preamp, double Bass, dou
         var filters = new List<Filter>();
         if (Bass != 0)
             filters.Add(Filter.Create(rate, 85, Bass, .7071, FilterShape.LowShelf));
+        if (SubsonicFilter)
+            filters.Add(Filter.Create(rate, 20, 0, .7071067811865476, FilterShape.HighPass));
         foreach (var band in Parametric.Where(b => b.Active && (b.Channel == EqChannel.Both || b.Channel == channel)))
             filters.Add(Filter.Create(rate, band.Frequency, band.Gain, band.Q, band.Shape));
         for (int i = 0; i < Centers.Length; i++)
@@ -134,7 +138,7 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
     public double? LimiterReductionDb => limiting ? limiter.GainReductionDb : null;
 
     public void Apply(double[] samples, int frames, DspSettings settings, double volume, double normalizationDb,
-        bool protectCavernPeaks = false)
+        bool protectCavernPeaks = false, List<(Track Track, long Frame)>? transitions = null, long firstFrame = 0)
     {
         if (!ReferenceEquals(active, settings))
         {
@@ -144,12 +148,20 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             active = settings;
             fadeRemaining = previous is null ? 0 : fadeFrames;
         }
+        int nextTransition = 0;
         double targetVolume = volume * Math.Pow(10, normalizationDb / 20);
         bool fadingFromProtectedPreset = fadeRemaining > 0 && previous is { Enabled: true, PresetPeakProtection: true };
         if (smoothedVolume < 0)
             smoothedVolume = targetVolume;
         for (int i = 0; i < frames * 2; i += 2)
         {
+            // Change the smoother target on the first frame of the new track.
+            while (settings.Enabled && transitions is not null && nextTransition < transitions.Count &&
+                transitions[nextTransition].Frame <= firstFrame + i / 2)
+            {
+                double gain = settings.NormalizationGain(transitions[nextTransition++].Track);
+                targetVolume = volume * Math.Pow(10, gain / 20);
+            }
             (double l, double r) = filters!.Apply(samples[i], samples[i + 1]);
             if (fadeRemaining > 0 && oldFilters is not null)
             {
@@ -162,7 +174,7 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             samples[i] = l * smoothedVolume;
             samples[i + 1] = r * smoothedVolume;
         }
-        ApplyImpulse(samples, frames, settings.Enabled);
+        ApplyImpulse(samples, frames, settings.Enabled && !settings.ImpulseBypassed);
         bool limit = protectCavernPeaks || fadingFromProtectedPreset ||
             (settings.Enabled && (settings.Limiter || settings.PresetPeakProtection));
         if (limit)
@@ -211,6 +223,9 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
         private readonly double[] delayLeft = new double[Math.Max(1, rate * 3 / 10000)], delayRight = new double[Math.Max(1, rate * 3 / 10000)];
         private readonly double lowPass = 1 - Math.Exp(-2 * Math.PI * 700 / rate);
         private readonly double gain = Math.Pow(10, (settings.Preamp + settings.PresetTrimDb) / 20) * (settings.Invert ? -1 : 1);
+        // Side gain above unity can exceed 0 dBFS even with full-scale-safe input.
+        // Keep the width matrix linear and leave the 100% path bit-identical.
+        private readonly double widthHeadroom = 1 / Math.Max(1, settings.Width / 100);
         private int delayPosition;
         private double lowLeft, lowRight;
 
@@ -223,8 +238,8 @@ internal sealed class StereoDsp(int rate, ImpulseResponse? impulse = null)
             for (int i = 0; i < right.Length; i++)
                 r = right[i].Apply(r);
             double mid = (l + r) * .5, side = (l - r) * settings.Width / 200;
-            l = mid + side;
-            r = mid - side;
+            l = (mid + side) * widthHeadroom;
+            r = (mid - side) * widthHeadroom;
             lowLeft += lowPass * (l - lowLeft);
             lowRight += lowPass * (r - lowRight);
             double amount = settings.Crossfeed / 200;

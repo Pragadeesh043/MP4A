@@ -28,8 +28,8 @@ internal static class SacdImage
                 try
                 {
                     using var tool = Media.Start(extractor, option, "-s", "-c", $"-i{file.FullName}", $"--output-dir={folder}");
-                    var stdout = tool.StandardOutput.ReadToEndAsync();
-                    var stderr = tool.StandardError.ReadToEndAsync();
+                    var stdout = MediaLimits.CaptureAsync(tool.StandardOutput);
+                    var stderr = MediaLimits.CaptureAsync(tool.StandardError);
                     await tool.WaitForExitAsync();
                     string output = await stdout;
                     string detail = await stderr;
@@ -66,7 +66,7 @@ internal static class SacdImage
                 }
                 catch (Exception error) when (error is IOException or NotSupportedException)
                 {
-                    Diagnostics.Write($"Reading extracted SACD track {Path.GetFileName(item)}", error);
+                    Diagnostics.Write("Reading an extracted SACD track", error);
                 }
             }
             if (extracting && result.Count > areaStart)

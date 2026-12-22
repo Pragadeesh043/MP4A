@@ -3,6 +3,7 @@ using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.Web.WebView2.Core;
 using NAudio.Wave;
@@ -21,11 +22,12 @@ public sealed partial class MainWindow
     private bool glassroomConnected;
     private WebStatus? publishedWebStatus;
     private int webCatalogRevision;
+    private int lastGlassroomRequestId;
 
     private sealed record WebSignalPath(string Mode, bool Dsp, int? PcmRate);
     private sealed record WebStatus(string? Key, bool Playing, bool Pausing, double Volume, bool VolumeEnabled, string Status,
         int CatalogRevision, int QueueRevision, string Output, bool Shuffled, bool RepeatOne, bool Fullscreen, bool CustomCaption,
-        WebSignalPath? SignalPath, bool MediaToolsAvailable, bool CanResumeSource);
+        WebSignalPath? SignalPath, bool MediaToolsAvailable, bool CanResumeSource, bool? CanGoNext);
     private sealed record WebTrack(string Id, string Title, string Artist, string AlbumId, string Album,
         string? Artwork, double Duration, int Number, string Codec, int Rate, int SourceRate, int Bits, int Channels, long BitRate, string? ArtworkPreview);
 
@@ -42,7 +44,8 @@ public sealed partial class MainWindow
         {
             DefaultBackgroundColor = Colors.Transparent,
             Opacity = 0,
-            IsHitTestVisible = false
+            IsHitTestVisible = false,
+            IsTabStop = false
         };
         glassroom = view;
         Exception? initializationError = null;
@@ -82,7 +85,12 @@ public sealed partial class MainWindow
             core.Settings.IsPinchZoomEnabled = false;
             core.Settings.IsSwipeNavigationEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
-            core.NavigationStarting += (_, args) => args.Cancel = args.Uri != GlassroomUrl;
+            core.NavigationStarting += (_, args) =>
+            {
+                args.Cancel = args.Uri != GlassroomUrl;
+                if (!args.Cancel && glassroom == view)
+                    lastGlassroomRequestId = 0;
+            };
             core.NewWindowRequested += (_, args) => args.Handled = true;
             core.NavigationCompleted += (_, args) =>
             {
@@ -94,7 +102,7 @@ public sealed partial class MainWindow
                 if (glassroom == view)
                     GlassroomFailed(new InvalidOperationException($"WebView2 stopped ({args.ProcessFailedKind})."));
             };
-            core.WebMessageReceived += ReceiveGlassroomMessage;
+            core.WebMessageReceived += (_, message) => ReceiveGlassroomMessage(view, core, message);
             ConfigureWebArtwork(core);
             core.Navigate(GlassroomUrl);
         }
@@ -111,21 +119,57 @@ public sealed partial class MainWindow
 
     private void GlassroomFailed(Exception error, bool needsRuntime = false)
     {
+        Diagnostics.RecordHealth(Diagnostics.HealthEvent.GlassroomFailed);
         glassroomConnected = false;
         glassroomTimer.Stop();
         if (glassroom is { } view)
         {
             view.Opacity = 0;
             view.IsHitTestVisible = false;
+            view.IsTabStop = false;
+            view.Visibility = Visibility.Collapsed;
         }
         StartupPanel.Visibility = Visibility.Visible;
         StartupStatus.Text = Diagnostics.Report("Opening Glassroom", error);
         GetWebViewRuntime.Visibility = needsRuntime ? Visibility.Visible : Visibility.Collapsed;
         RestartGlassroom.Visibility = Visibility.Visible;
+        SetGlassroomRecoveryKeyboard(true);
+        Activated -= FocusGlassroomRecoveryOnActivation;
+        Activated += FocusGlassroomRecoveryOnActivation;
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (ready && RestartGlassroom.Visibility == Visibility.Visible)
+                RestartGlassroom.Focus(FocusState.Keyboard);
+        });
+    }
+
+    private void FocusGlassroomRecoveryOnActivation(object sender, WindowActivatedEventArgs args)
+    {
+        if (args.WindowActivationState != WindowActivationState.Deactivated && ready &&
+            RestartGlassroom.Visibility == Visibility.Visible)
+            RestartGlassroom.Focus(FocusState.Keyboard);
+    }
+
+    private void InvokeReloadGlassroomShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        if (!ready || RestartGlassroom.Visibility != Visibility.Visible)
+            return;
+        args.Handled = true;
+        ReloadGlassroom(sender, new RoutedEventArgs());
+    }
+
+    private void SetGlassroomRecoveryKeyboard(bool recovering)
+    {
+        ReloadGlassroomShortcut.IsEnabled = recovering;
+        CaptionMinimize.IsTabStop = !recovering;
+        CaptionMaximize.IsTabStop = !recovering;
+        CaptionClose.IsTabStop = !recovering;
     }
 
     private void ReloadGlassroom(object sender, RoutedEventArgs args)
     {
+        Activated -= FocusGlassroomRecoveryOnActivation;
+        SetGlassroomRecoveryKeyboard(false);
         RestartGlassroom.Visibility = Visibility.Collapsed;
         GetWebViewRuntime.Visibility = Visibility.Collapsed;
         StartupStatus.Text = "Opening Glassroom…";
@@ -143,41 +187,66 @@ public sealed partial class MainWindow
         if (glassroom is null || !glassroomConnected)
             return;
         StartupPanel.Visibility = Visibility.Collapsed;
+        Activated -= FocusGlassroomRecoveryOnActivation;
+        SetGlassroomRecoveryKeyboard(false);
+        Diagnostics.RecordHealth(Diagnostics.HealthEvent.GlassroomReady);
+        glassroom.Visibility = Visibility.Visible;
         glassroom.Opacity = 1;
         glassroom.IsHitTestVisible = true;
+        glassroom.IsTabStop = true;
         glassroom.Focus(FocusState.Programmatic);
     }
 
-    private async void ReceiveGlassroomMessage(CoreWebView2 sender, CoreWebView2WebMessageReceivedEventArgs message)
+    private async void ReceiveGlassroomMessage(
+        WebView2 view, CoreWebView2 core, CoreWebView2WebMessageReceivedEventArgs message)
     {
-        if (!ready || message.Source != GlassroomUrl || message.WebMessageAsJson.Length > 32_768)
+        if (!ready || glassroom != view ||
+            message.Source != GlassroomUrl || message.WebMessageAsJson.Length > 32_768)
             return;
         int id = 0;
         try
         {
             using var document = JsonDocument.Parse(message.WebMessageAsJson);
             var request = document.RootElement;
-            id = request.GetProperty("id").GetInt32();
-            if (id <= 0 || request.GetProperty("v").GetInt32() != 1)
+            if (request.ValueKind == JsonValueKind.Object &&
+                request.TryGetProperty("event", out var startupEvent) &&
+                startupEvent.ValueKind == JsonValueKind.String &&
+                startupEvent.GetString() == "startupFailed" &&
+                request.TryGetProperty("v", out var version) &&
+                version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out int protocol) && protocol == 1)
+            {
+                GlassroomFailed(new InvalidOperationException("Glassroom could not start. Select Reload Glassroom to try again."));
+                return;
+            }
+            if (request.ValueKind != JsonValueKind.Object ||
+                !request.TryGetProperty("id", out var requestId) || requestId.ValueKind != JsonValueKind.Number ||
+                !requestId.TryGetInt32(out id) || id <= 0 ||
+                !request.TryGetProperty("v", out var requestVersion) || requestVersion.ValueKind != JsonValueKind.Number ||
+                !requestVersion.TryGetInt32(out int requestProtocol) || requestProtocol != 1)
                 return;
             var args = request.GetProperty("args");
             string method = request.GetProperty("method").GetString() ?? "";
+            // The page sends strictly increasing IDs. Ignore replays before dispatch so a
+            // duplicate message cannot repeat a mutation or settle the original promise early.
+            if (id <= lastGlassroomRequestId)
+                return;
+            lastGlassroomRequestId = id;
             object? data = await HandleGlassroomRequest(method, args);
-            if (!ready || glassroom is null)
+            if (!ready || glassroom != view)
                 return;
             if (method is "play" or "pause" or "seek" or "next" or "previous" or "volume" or "enqueue" or "remove" or "jump" or "jumpShuffle" or "selectOutput" or "saveOutput" or "createPlaylist" or "editPlaylist" or "deletePlaylist")
                 PublishWebState(force: true);
-            PostGlassroom(new { v = 1, id, ok = true, result = data });
+            PostGlassroom(new { v = 1, id, ok = true, result = data }, core);
         }
         catch (Exception error)
         {
-            if (!ready || id <= 0)
+            if (!ready || id <= 0 || glassroom != view)
                 return;
             if (error is FFmpegFailure)
                 Diagnostics.Write("Handling the player command", error);
             string detail = error is InvalidOperationException or IOException
                 ? error.Message : Diagnostics.Report("Handling the player command", error);
-            PostGlassroom(new { v = 1, id, ok = false, error = detail });
+            PostGlassroom(new { v = 1, id, ok = false, error = detail }, core);
         }
     }
 
@@ -277,6 +346,8 @@ public sealed partial class MainWindow
                 break;
             case "outputSettings":
                 return await ReadOutput();
+            case "probeOutput":
+                return await ProbeOutput(WebText(args, "id"));
             case "selectOutput":
                 await SelectOutput(WebText(args, "id"));
                 break;
@@ -313,6 +384,12 @@ public sealed partial class MainWindow
                 break;
             case "analyzeTrack":
                 await AnalyzeTrack(WebText(args, "id"), args.GetProperty("edition").GetBoolean());
+                break;
+            case "sourceQuality":
+                return await ScanSourceQuality(WebText(args, "id"), WebText(args, "request"));
+            case "cancelSourceQuality":
+                if (sourceQualityRequest == WebText(args, "request"))
+                    sourceQualityScan?.Cancel();
                 break;
             case "booklet":
                 return await ReadBooklet(WebText(args, "id"));
@@ -389,7 +466,7 @@ public sealed partial class MainWindow
         new(track?.Key, playback?.State == PlaybackState.Playing, playback?.State == PlaybackState.Playing && !playbackRequested,
             outputVolume / 100, volumeEnabled, status,
             webCatalogRevision, Volatile.Read(ref queueRevision), outputDevice?.Name ?? "", shuffleEnabled, repeatOne, AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen,
-            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable, CanResumeSource);
+            CaptionBand.Visibility == Visibility.Visible, ReadWebSignalPath(), mediaToolsAvailable, CanResumeSource, NextAvailability());
 
     private double WebPosition() => playback?.Position ?? resumePosition;
 
@@ -409,7 +486,7 @@ public sealed partial class MainWindow
             queue,
             queueIndex = current is null ? -1 : 0,
             desktop = new { state.Status, state.VolumeEnabled, state.CatalogRevision, state.QueueRevision, state.Output, state.Shuffled, state.RepeatOne, state.Fullscreen,
-                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable, state.CanResumeSource }
+                state.CustomCaption, state.SignalPath, state.MediaToolsAvailable, state.CanResumeSource, state.CanGoNext }
         };
     }
 
@@ -425,9 +502,13 @@ public sealed partial class MainWindow
         PostGlassroom(new { v = 1, @event = "state", data = WebPlayback(state) });
     }
 
-    private void PostGlassroom(object value)
+    private void PostGlassroom(object value, CoreWebView2? target = null)
     {
-        try { glassroom?.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(value, WebJson)); }
+        try
+        {
+            (target ?? glassroom?.CoreWebView2)?.PostWebMessageAsJson(
+                JsonSerializer.Serialize(value, WebJson));
+        }
         catch (Exception error) { Diagnostics.Write("Sending a Glassroom message", error); }
     }
 

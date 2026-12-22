@@ -18,7 +18,7 @@ const discoverySize = 6
 const recentPages = new WeakMap<Bridge, Map<string, Page>>()
 
 export function CatalogView({ bridge, revision, route, query, folder, detail, open, back, play, enqueue, inspect, recent, playingTrackId, browsePosition, browseScope,
-  playlists, openPlaylist, playlistTools }: {
+  playlists, openPlaylist, playlistTools, reportSearchStatus }: {
   bridge: Bridge
   revision: number
   route: Route
@@ -36,6 +36,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   browseScope: string
   playlists: Playlist[]
   openPlaylist: (item: Playlist) => void
+  reportSearchStatus: (message: string) => void
   playlistTools?: { create: () => void; import: () => void; add: (item: Playlist) => void
     remove: (playlistId: string, trackId: string) => void; export: (id: string) => void; delete: (item: Playlist) => void }
 }) {
@@ -58,15 +59,16 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   }, [scrollElement, savePosition])
   const requested = useRef(new Set<number>())
   const active = useRef(false)
-  const kind = detail || route === 'Library' ? 'tracks' : route === 'Playlists' ? 'playlists' : 'albums'
+  const albumTitleOnly = route === 'Library' && !detail && !!query
+  const kind = detail || (route === 'Library' && !albumTitleOnly) ? 'tracks' : route === 'Playlists' ? 'playlists' : 'albums'
   const albumId = detail?.kind === 'album' ? detail.item.id : undefined
   const albumAmbient = useAmbient(detail?.kind === 'album' ? detail.item.artwork : undefined)
   const playlistId = detail?.kind === 'playlist' ? detail.item.id : undefined
   const discover = route === 'Discover' && !query && !detail
   const argsFor = useCallback((offset: number): LibraryQuery => ({
     kind, offset, limit: discover ? discoverySize : pageSize, ...(query && { query }), ...(albumId && { albumId }),
-    ...(playlistId && { playlistId }), ...(folder && { folder }),
-  }), [kind, query, folder, albumId, playlistId, discover])
+    ...(playlistId && { playlistId }), ...(folder && { folder }), ...(albumTitleOnly && { albumTitleOnly }),
+  }), [kind, query, folder, albumId, playlistId, discover, albumTitleOnly])
   const keyFor = useCallback((offset: number) => JSON.stringify([revision, argsFor(offset)]), [revision, argsFor])
   let cached = recentPages.get(bridge)
   if (!cached) recentPages.set(bridge, cached = new Map())
@@ -79,6 +81,10 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
   const first = pages.get(0)?.[0]
   const albums = discover ? (pages.get(0) ?? []).filter(item => 'firstTrackId' in item) : []
   const failure = errors.entries().next().value
+  useEffect(() => {
+    if (query && !detail && firstPageSettled && !errors.has(0) && total !== null)
+      reportSearchStatus(total === 0 ? 'No matches found.' : `${total} ${total === 1 ? kind.slice(0, -1) : kind} found.`)
+  }, [query, detail, firstPageSettled, errors, total, kind, reportSearchStatus])
 
   const load = useCallback((offset: number) => {
     const requests = requested.current
@@ -111,6 +117,7 @@ export function CatalogView({ bridge, revision, route, query, folder, detail, op
     active.current = true
     requested.current = new Set()
     setErrors(new Map())
+    setFirstPageSettled(false)
     load(0)
     return () => { active.current = false }
   }, [load])

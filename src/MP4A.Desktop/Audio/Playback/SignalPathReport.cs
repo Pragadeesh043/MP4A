@@ -10,16 +10,16 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
     string OutputSummary, IReadOnlyList<SignalStage> Stages)
 {
     public static SignalPathReport Describe(Track track, SignalRoute route, ProcessingSnapshot processing,
-        bool hardwareVolume)
+        bool hardwareVolume, VolumeMode volumeMode = VolumeMode.Digital)
     {
         var stages = new List<SignalStage>();
         void Add(string name, string summary, string detail) => stages.Add(new(name, summary, detail));
         var mode = route.Mode;
         bool native = mode == Route.NativeDsd, dop = mode == Route.Dop;
-        bool exclusive = mode is Route.Exclusive or Route.ExclusiveDsp or Route.Dop;
+        bool exclusive = mode is Route.Exclusive or Route.ExclusiveDsp or Route.Dop or Route.AsioPcm;
         bool directPcm = mode == Route.Exclusive;
         bool payload = native || dop;
-        bool processed = mode is Route.Binaural or Route.Downmix or Route.ExclusiveDsp;
+        bool processed = mode is Route.Binaural or Route.Downmix or Route.ExclusiveDsp or Route.AsioPcm;
         var settings = processing.Controls.Dsp;
         string sourceBits = track.Bits > 0 ? $"{track.Bits}-bit source" : "Source bit depth unspecified";
         Add("Source", track.Summary, $"{track.Title} · {sourceBits}\nChannels: {string.Join(", ", route.InputChannels)}");
@@ -68,6 +68,7 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
             if (peq > 0) filters.Add($"{peq} parametric bands");
             if (geq > 0) filters.Add($"{geq} graphic bands");
             if (settings.Bass != 0) filters.Add($"Bass shelf {Db(settings.Bass)}");
+            if (settings.SubsonicFilter) filters.Add("20 Hz subsonic high-pass");
             if (settings.Width != 100) filters.Add($"Stereo width {settings.Width:0}%");
             if (settings.Crossfeed != 0) filters.Add($"Crossfeed {settings.Crossfeed:0}%");
             if (settings.Balance != 0) filters.Add($"Balance {settings.Balance * 100:+0;-0}%");
@@ -86,12 +87,20 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
             Add("Headphone DSP", "Bypassed", processed ? "The headphone DSP switch is off." : "This output route bypasses the headphone DSP chain.");
 
         string gain = processed ? $"{processing.Controls.DigitalVolume:P0} digital gain" : "Unity digital gain";
-        Add("Volume", hardwareVolume ? "Endpoint hardware volume" : gain,
-            hardwareVolume ? $"Soundroom requests hardware volume from the Windows endpoint. {gain} in the app."
-                : processed ? "Digital gain is applied together with the normalization gain and smoothed during changes."
-                : "Soundroom leaves sample values untouched at the volume stage.");
+        if (hardwareVolume)
+            Add("Volume", "Endpoint hardware volume",
+                $"MP4A requests volume from the Windows endpoint. {gain} in the app. The driver report does not establish the physical DAC's gain.");
+        else if (processed && volumeMode == VolumeMode.Digital)
+            Add("Volume", $"App digital volume · {gain}",
+                "The app smooths volume changes. Loudness normalization can apply additional gain.");
+        else
+            Add("Volume", "Fixed app volume",
+                processed ? $"The app volume control is fixed. {gain} in the app. DSP and loudness normalization can still affect level."
+                    : "MP4A leaves the samples unchanged at the volume stage. Windows, a driver, or external hardware may affect the final level.");
         if (processed && settings.Enabled && route.ImpulsePath is { } impulse)
-            Add("FIR convolution", System.IO.Path.GetFileName(impulse), "The loaded impulse response is applied after digital gain.");
+            Add("FIR convolution", settings.ImpulseBypassed ? "Bypassed for comparison" : System.IO.Path.GetFileName(impulse),
+                settings.ImpulseBypassed ? "The loaded filter stays available while the signal plays without FIR."
+                    : "The loaded impulse response is applied after digital gain.");
         if (processed && settings.Enabled && (settings.Limiter || settings.PresetPeakProtection))
             Add("Peak limiter", $"Headroom {Math.Max(.1, settings.EffectiveHeadroom):0.#} dB",
                 settings.PresetPeakProtection ? "The graphic EQ preset uses the oversampled peak limiter." :
@@ -110,9 +119,10 @@ internal sealed record SignalPathReport(string Verdict, bool ExactAtOutput, stri
             Add("Output encoding", output, quantization);
         }
 
-        string driver = native ? "ASIO native DSD" : exclusive ? "WASAPI exclusive" : "WASAPI shared";
+        string driver = native ? "ASIO native DSD" : mode == Route.AsioPcm ? "ASIO PCM" : exclusive ? "WASAPI exclusive" : "WASAPI shared";
         Add("Output driver", driver, native
             ? $"The selected ASIO driver accepted the one-bit mode and reported the requested DSD clock. {route.AsioDriver}"
+            : mode == Route.AsioPcm ? $"The selected ASIO driver accepted stereo floating-point PCM at {Rate(route.Rate)}. {route.AsioDriver}"
             : exclusive
                 ? $"Windows accepted {output}{container} with {route.OutputChannels.Length} channels in exclusive mode."
                 : $"Submitted {output} / {route.OutputChannels.Length} ch. Windows mix: {Rate(route.Device.Rate)} / {route.Device.MixBits}-bit / {route.Device.Channels} ch.");

@@ -3,11 +3,30 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="MP4A">
     <Grid x:Name="WindowSurface">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator x:Name="ReloadGlassroomShortcut" Key="R" Modifiers="Menu"
+                                 IsEnabled="False" Invoked="InvokeReloadGlassroomShortcut" />
+        </Grid.KeyboardAccelerators>
+        <Grid.Resources>
+            <ResourceDictionary>
+                <ResourceDictionary.ThemeDictionaries>
+                    <ResourceDictionary x:Key="Default">
+                        <SolidColorBrush x:Key="CaptionSurfaceBrush" Color="#101010" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="Light">
+                        <SolidColorBrush x:Key="CaptionSurfaceBrush" Color="#F1F2F4" />
+                    </ResourceDictionary>
+                    <ResourceDictionary x:Key="HighContrast">
+                        <SolidColorBrush x:Key="CaptionSurfaceBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    </ResourceDictionary>
+                </ResourceDictionary.ThemeDictionaries>
+            </ResourceDictionary>
+        </Grid.Resources>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Grid x:Name="CaptionBand" Height="34" Visibility="Collapsed" Background="#101010">
+        <Grid x:Name="CaptionBand" Height="34" Visibility="Collapsed" Background="{ThemeResource CaptionSurfaceBrush}">
             <Grid.Resources>
                 <Style TargetType="Button">
                     <Setter Property="Width" Value="32" />
@@ -52,7 +71,8 @@
             <TextBlock x:Name="StartupStatus" Text="Opening Glassroom…" TextWrapping="Wrap" MaxWidth="480" />
             <HyperlinkButton x:Name="GetWebViewRuntime" Visibility="Collapsed" Content="Download WebView2 Runtime"
                              NavigateUri="https://developer.microsoft.com/microsoft-edge/webview2/#download-section" />
-            <Button x:Name="RestartGlassroom" Visibility="Collapsed" Content="Reload Glassroom" Click="ReloadGlassroom" />
+            <Button x:Name="RestartGlassroom" Visibility="Collapsed" Content="Reload Glassroom"
+                    AutomationProperties.AcceleratorKey="Alt+R" Click="ReloadGlassroom" />
         </StackPanel>
     </Grid>
 </Window>

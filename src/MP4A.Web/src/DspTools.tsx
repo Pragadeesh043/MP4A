@@ -66,7 +66,11 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
       const result = await player.send('editDsp', { action, settings: action === 'apply' ? draft : undefined,
         name: action === 'load' ? preset : name })
       setView(result)
-      setDraft(result.settings)
+      if (action === 'toggleImpulse') {
+        setDraft(current => ({ ...current, impulseBypassed: result.settings.impulseBypassed }))
+      } else {
+        setDraft(result.settings)
+      }
       if (action === 'apply') setMessage(result.bypassed
         ? 'DSP settings applied. The current output route bypasses DSP.'
         : 'DSP settings applied.')
@@ -93,6 +97,8 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
           {([['Enable DSP', 'enabled'], ['Invert polarity (180°)', 'invert'], ['Enable stereo peak limiter', 'limiter']] as const)
             .map(([label, key]) => <label key={key} className="tool-check"><input type="checkbox" checked={draft[key]}
               onChange={event => update(key, event.target.checked)} /> {label}</label>)}
+          <label className="tool-check"><input type="checkbox" checked={draft.subsonicFilter ?? false}
+            onChange={event => update('subsonicFilter', event.target.checked)} /> Remove DC and subsonic rumble (20 Hz high-pass)</label>
           {levels.map(([label, key, min, max, step]) => <label key={key}>{label} · {draft[key].toFixed(key === 'balance' ? 2 : 1)}
             <input type="range" min={min} max={max} step={step} value={draft[key]} onChange={event => update(key, Number(event.target.value))} />
           </label>)}
@@ -145,11 +151,19 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
       </div></details>
       <section className="tool-card">
         <h3>FIR convolution</h3>
+        <p>Load a mono or stereo PCM WAV impulse response. Processing applies on stereo DSP routes and follows the output sample rate. Keep the filter short for low latency and reserve headroom for boosts.</p>
         <div className="tool-actions">
-          <button type="button" className="load-more" onClick={() => run('impulse')}>Load FIR WAV</button>
+          <button type="button" className="load-more" onClick={() => run('impulse')}>{view.impulse ? 'Replace FIR WAV' : 'Load FIR WAV'}</button>
+          {view.impulse && <button type="button" className="load-more" disabled={view.bypassed}
+            onClick={() => run('toggleImpulse')}>{view.settings.impulseBypassed ? 'Enable FIR' : 'Bypass FIR to compare'}</button>}
           <button type="button" className="load-more" disabled={!view.impulse} onClick={() => run('clearImpulse')}>Clear FIR</button>
           {view.impulse && <span>{view.impulse}</span>}
         </div>
+        {view.impulseDetails && <p>{view.impulseDetails}</p>}
+        {view.impulse && <p role="status">{view.bypassed ? 'This output route bypasses FIR.'
+          : view.settings.impulseBypassed ? 'FIR is bypassed. Other DSP settings still apply.'
+          : !view.settings.enabled ? 'FIR is loaded. Enable DSP to hear it.'
+          : 'FIR is enabled. Check output peaks and clipping in Live Signal before raising the preamp.'}</p>}
       </section>
       <div className="tool-fields">
         <label>DSP preset<select value={preset} onChange={event => setPreset(event.target.value)}>

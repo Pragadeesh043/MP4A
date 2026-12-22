@@ -9,6 +9,8 @@ public sealed partial class MainWindow
     private Lazy<TrackSequence>? trackSequence;
     private readonly List<string> shuffleHistory = [];
     private readonly HashSet<string> heardInShuffle = new(StringComparer.OrdinalIgnoreCase);
+    private (string? Track, int Queue, int Catalog)? nextAvailabilityScope;
+    private bool? nextAvailable;
 
     private bool shuffleEnabled;
     private bool repeatOne;
@@ -128,6 +130,39 @@ public sealed partial class MainWindow
             }
             return catalog(current, backwards);
         };
+    }
+
+    private bool? NextAvailability()
+    {
+        var scope = (track?.Key, Volatile.Read(ref queueRevision), webCatalogRevision);
+        if (nextAvailabilityScope != scope)
+        {
+            nextAvailabilityScope = scope;
+            nextAvailable = null;
+            _ = ReadNextAvailabilityAsync(scope);
+        }
+        return nextAvailable;
+    }
+
+    private async Task ReadNextAvailabilityAsync((string? Track, int Queue, int Catalog) scope)
+    {
+        try
+        {
+            if (track is not { } current)
+            {
+                nextAvailable = webQueued.Length > 0;
+                return;
+            }
+            var resolve = CaptureQueue(current);
+            bool available = await Task.Run(() => resolve(current, false) is not null);
+            if (ready && nextAvailabilityScope == scope &&
+                scope == (track?.Key, Volatile.Read(ref queueRevision), webCatalogRevision))
+                nextAvailable = available;
+        }
+        catch (Exception error)
+        {
+            Diagnostics.Write("Checking for the next track", error);
+        }
     }
 
     private Func<Track, bool, Track?> CaptureLibraryOrder(Track anchor)

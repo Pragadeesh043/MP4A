@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.UI.Xaml.Controls;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
 
@@ -91,7 +92,9 @@ public sealed partial class MainWindow
         string[] entries = await PlaylistFiles.ReadEntriesAsync(file.Path, libraryLifetime.Token);
         var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var tracks = new List<string>();
-        int skipped = 0;
+        int skipped = 0, remote = 0;
+        bool? allowNetwork = null;
+        var token = libraryLifetime.Token;
         foreach (string entry in entries)
         {
             if (revision != artworkRevision || resettingLibrary)
@@ -99,17 +102,42 @@ public sealed partial class MainWindow
             try
             {
                 string path = PlaylistFiles.ResolveEntry(file.Path, entry);
+                token.ThrowIfCancellationRequested();
+                if (path.StartsWith(@"\\", StringComparison.Ordinal))
+                {
+                    if (allowNetwork is null)
+                    {
+                        var prompt = new ContentDialog
+                        {
+                            XamlRoot = WindowSurface.XamlRoot,
+                            Title = "Allow network tracks?",
+                            Content = "This playlist refers to network shares. Only connect if you trust this playlist.",
+                            PrimaryButtonText = "Allow for this playlist",
+                            CloseButtonText = "Skip network tracks",
+                            DefaultButton = ContentDialogButton.Close
+                        };
+                        allowNetwork = await prompt.ShowAsync() == ContentDialogResult.Primary;
+                        if (!ready || revision != artworkRevision || resettingLibrary) return null;
+                    }
+                    if (!allowNetwork.Value)
+                    {
+                        remote++;
+                        skipped++;
+                        continue;
+                    }
+                }
                 string extension = Path.GetExtension(path);
-                if (!File.Exists(path) || !Media.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
+                if (!await Task.Run(() => File.Exists(path), token).WaitAsync(token) || !Media.Extensions.Contains(extension, StringComparer.OrdinalIgnoreCase) ||
                     extension.Equals(".iso", StringComparison.OrdinalIgnoreCase) || extension.Equals(".cue", StringComparison.OrdinalIgnoreCase))
                 {
                     skipped++;
                     continue;
                 }
+                if (!ready || revision != artworkRevision || resettingLibrary) return null;
                 var track = library.FindTrack(path) ?? library.LegacyTrack(path, 0);
                 if (track is null || track.Missing)
                 {
-                    track = await Media.ProbeAsync(path);
+                    track = await Media.ProbeAsync(path, token);
                     if (revision != artworkRevision || resettingLibrary)
                         return null;
                     SaveTrack(track);
@@ -123,8 +151,9 @@ public sealed partial class MainWindow
                 Diagnostics.Write("Reading a playlist entry", error);
             }
         }
+        if (!ready || revision != artworkRevision || resettingLibrary) return null;
         var playlist = CreatePlaylist(Path.GetFileNameWithoutExtension(file.Name), tracks.ToArray());
-        return new { playlist, skipped };
+        return new { playlist, skipped, remote };
     }
 
     private async Task ExportPlaylistAsync(string id)

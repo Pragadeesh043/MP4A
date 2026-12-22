@@ -12,7 +12,7 @@
 
 ![Discover album carousel](Screenshots/Screenshot%202026-12-13%20090156.png)
 
-> The feature list below describes the latest published GitHub release, v1.0.12. The `main` branch source is v1.0.9; the v1.0.12 release was built from [`developement`](https://github.com/Pragadeesh043/MP4A/tree/developement). See the [release notes](https://github.com/Pragadeesh043/MP4A/releases/tag/v1.0.12) for verification limitations.
+> The feature list below describes the latest published GitHub release, v1.0.12. See the [release notes](https://github.com/Pragadeesh043/MP4A/releases/tag/v1.0.12) for verification limitations.
 
 ## Features
 

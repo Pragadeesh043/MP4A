@@ -126,9 +126,32 @@ public sealed partial class MainWindow
         RefreshLibrary();
     }
 
+    private CancellationTokenSource? sourceQualityScan;
+    private string? sourceQualityRequest;
+
+    private async Task<SourceQuality?> ScanSourceQuality(string id, string request)
+    {
+        if (sourceQualityScan is not null || scanning)
+            throw new InvalidOperationException("An analysis is already running.");
+        using var scan = CancellationTokenSource.CreateLinkedTokenSource(libraryLifetime.Token);
+        sourceQualityScan = scan;
+        sourceQualityRequest = request;
+        try
+        {
+            var track = ResolvePlaybackTrack(await FindWebTrackAsync(id));
+            return await Task.Run(() => SourceQualityCheck.Scan(track, scan.Token), scan.Token);
+        }
+        catch (Exception) when (scan.IsCancellationRequested) { return null; }
+        finally
+        {
+            sourceQualityScan = null;
+            sourceQualityRequest = null;
+        }
+    }
+
     private async Task AnalyzeTrack(string id, bool edition)
     {
-        if (scanning)
+        if (scanning || sourceQualityScan is not null)
             throw new InvalidOperationException("An analysis is already running.");
         scanning = true;
         try

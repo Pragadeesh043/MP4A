@@ -8,9 +8,8 @@ internal static class PlaylistFiles
 
     public static async Task<string[]> ReadEntriesAsync(string file, CancellationToken cancellation)
     {
-        byte[] bytes = await File.ReadAllBytesAsync(file, cancellation);
         string text;
-        try { text = Encoding.GetString(bytes).TrimStart('\uFEFF'); }
+        try { text = await MediaLimits.ReadListAsync(file, Encoding, cancellation); }
         catch (DecoderFallbackException error)
         {
             throw new InvalidDataException("Save this playlist as UTF-8 and try again.", error);

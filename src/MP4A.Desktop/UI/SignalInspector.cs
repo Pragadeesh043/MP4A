@@ -23,6 +23,7 @@ public sealed partial class MainWindow
             Route.ExclusiveDsp => "Exclusive PCM (DSP route)",
             Route.Dop => "Exclusive DoP",
             Route.NativeDsd => "ASIO DSD",
+            Route.AsioPcm => "ASIO PCM",
             _ => "Unknown route"
         };
         int? pcmRate = session.OutputRoute is Route.Dop or Route.NativeDsd ? null : session.WaveFormat.SampleRate;
@@ -65,6 +66,7 @@ public sealed partial class MainWindow
         }
         return new { trackId = session.CurrentTrack.Key, source = signal.Source, output = signal.Output, signal.Waveform, signal.WaveChannel,
             signal.TruePeak, signal.Lufs, signal.Correlation, signal.Phase, signal.LimiterReductionDb, spectrum,
+            processingLoad = session.ProcessingLoad,
             sourceChannels = session.SourceChannels, outputChannels = session.OutputChannels };
     }
 
@@ -78,11 +80,11 @@ public sealed partial class MainWindow
         var route = new SignalRoute(session.OutputRoute, session.Device, format.SampleRate, session.OutputBits,
             format.BitsPerSample, session.SourceChannels, session.OutputChannels, session.AsioDriver,
             session.MinimumPhase, session.ImpulsePath, session.IsCavernLive);
-        var report = SignalPathReport.Describe(current, route, snapshot, HardwareVolume);
+        var report = SignalPathReport.Describe(current, route, snapshot, HardwareVolume, outputProfile.VolumeMode);
         string notice = !applied ? "Configured route. Waiting for the first audio block."
             : pending && session.IsProcessed ? "Showing delivered blocks. New DSP settings are still queued."
             : session.State == PlaybackState.Paused ? "Paused. Showing the last delivered audio block." : session.CavernFallback ?? "";
-        bool asio = session.OutputRoute == Route.NativeDsd;
+        bool asio = session.OutputRoute is Route.NativeDsd or Route.AsioPcm;
         double? rate = asio ? session.ReadAsioSampleRate() : null;
         HardwareOutput? hardware = null;
         if (!asio)
@@ -96,7 +98,7 @@ public sealed partial class MainWindow
 
     private void SetHardwareMute(bool muted)
     {
-        if (playback is not { } session || session.OutputRoute == Route.NativeDsd)
+        if (playback is not { } session || session.OutputRoute is Route.NativeDsd or Route.AsioPcm)
             throw new InvalidOperationException("Hardware mute is unavailable for this route.");
         HardwareOutput.SetMute(session.Device.Id, muted);
     }

@@ -1,8 +1,6 @@
-import { AnimatePresence, motion, useIsPresent, useReducedMotion } from 'motion/react'
+import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
-import { useAmbient } from './Ambient'
 import { Artwork } from './Artwork'
 import type { Album, Bridge } from './bridge'
 import { useResource } from './player'
@@ -48,20 +46,13 @@ function CoverFlow({ bridge, count, initial, open }: {
   const [pages, setPages] = useState(() => new Map([[0, initial]]))
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
-  const [ambientHost, setAmbientHost] = useState<Element | null>(null)
   const carousel = useRef<HTMLElement | null>(null)
-  const attachAmbient = useCallback((node: HTMLElement | null) => {
-    carousel.current = node
-    if (node) setAmbientHost(node.closest('.main-panel'))
-  }, [])
   const centeredCover = useRef<HTMLButtonElement>(null)
   const focusCentered = useRef(false)
   const reducedMotion = useReducedMotion()
-  const routePresent = useIsPresent()
   const active = selection.index % count
   const getAlbum = (position: number) => pages.get(pageFor(order[position]))?.[order[position] % pageSize]
   const album = getAlbum(active)
-  const { colors } = useAmbient(album?.artwork)
   const duration = reducedMotion ? 0 : .9
   const positions = Array.from({ length: Math.min(5, count) }, (_, i) =>
     (active + count + i - Math.floor(Math.min(5, count) / 2)) % count)
@@ -114,8 +105,8 @@ function CoverFlow({ bridge, count, initial, open }: {
     }
   }, [selection, count, hovered, focused, reducedMotion, pages])
 
-  return <section ref={attachAmbient}
-    className="discover-cover-flow" aria-label="Featured album covers" aria-roledescription="carousel"
+  return <section ref={carousel}
+    className="discover-cover-flow" role="region" aria-label="Featured album covers" aria-roledescription="carousel"
     onPointerEnter={event => { if (event.pointerType !== 'touch') setHovered(true) }}
     onPointerLeave={() => setHovered(false)}
     onFocus={() => setFocused(true)}
@@ -126,14 +117,6 @@ function CoverFlow({ bridge, count, initial, open }: {
       focusCentered.current = true
       move(event.key === 'ArrowLeft' ? -1 : 1)
     }}>
-    {ambientHost && createPortal(<motion.div className="cover-flow-ambient" aria-hidden="true"
-      initial={{ opacity: 0 }} animate={{ opacity: routePresent ? 1 : 0 }}
-      transition={{ duration: reducedMotion ? 0 : .16 }}>
-      <div className="cover-flow-gradient" style={{
-        '--player-glow-primary': 'rgb(' + colors[0] + ')',
-        '--player-glow-secondary': 'rgb(' + colors[1] + ')'
-      } as CSSProperties} />
-    </motion.div>, ambientHost)}
     <div className="cover-flow-stage">
       {positions.map(position => {
         const item = getAlbum(position)
@@ -146,7 +129,7 @@ function CoverFlow({ bridge, count, initial, open }: {
           data-wrapped={count > 5 || wrap > 0 || undefined}
           style={{ '--distance': distance, '--angle': Math.sign(distance) * -32,
             '--depth': Math.abs(distance), zIndex: count - Math.abs(distance) } as CSSProperties}
-          aria-label={'Open album ' + item.title} aria-current={centered || undefined}
+          aria-label={'Open album ' + item.title + ', ' + (position + 1) + ' of ' + count} aria-current={centered || undefined}
           tabIndex={centered ? 0 : -1} onClick={() => open(item)}>
           <Artwork src={item.artwork} preview={item.artworkPreview} loading="eager" />
         </button>

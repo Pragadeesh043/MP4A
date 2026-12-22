@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import type { Meter, PlaybackHealthEvent, SignalReport } from './desktop'
-import { toDb as db } from './LiveTelemetry'
+import { LiveSpectrogram, toDb as db } from './LiveTelemetry'
 import { Plot } from './Plot'
 import { Player, timeLabel, usePlayer, useSignal } from './player'
 
 export function SignalTools({ player }: { player: Player }) {
-  const [view, setView] = useState<'live' | 'path' | 'health'>('live')
+  const [view, setView] = useState<'live' | 'path' | 'health' | 'spectrogram'>('live')
   const { desktop, track } = usePlayer(player)
   return <div className="tool-form">
     <nav className="tool-actions" aria-label="Signal views">
       <button className={view === 'live' ? 'primary-action' : 'load-more'} aria-pressed={view === 'live'} onClick={() => setView('live')}>Live meters</button>
       <button className={view === 'path' ? 'primary-action' : 'load-more'} aria-pressed={view === 'path'} onClick={() => setView('path')}>Signal path</button>
       <button className={view === 'health' ? 'primary-action' : 'load-more'} aria-pressed={view === 'health'} onClick={() => setView('health')}>Playback health</button>
+      <button className={view === 'spectrogram' ? 'primary-action' : 'load-more'} aria-pressed={view === 'spectrogram'} onClick={() => setView('spectrogram')}>Spectrogram</button>
     </nav>
-    {view === 'health' ? <PlaybackHealth player={player} /> : view === 'live' ? <Live key={track?.id} player={player} /> : desktop?.signalPath === null
+    {view === 'health' ? <PlaybackHealth player={player} /> : view === 'spectrogram' ? <Spectrogram key={track?.id} player={player} /> : view === 'live' ? <Live key={track?.id} player={player} /> : desktop?.signalPath === null
       ? <p role="status">Play a track to inspect its signal path.</p> : <PathReport key={track?.id} player={player} />}
   </div>
 }
@@ -50,9 +51,17 @@ function Live({ player }: { player: Player }) {
       <dt>Output overs</dt><dd>{overs}</dd>
       <dt>Phase correlation</dt><dd>{sample.correlation?.toFixed(2) ?? '—'}</dd>
       <dt>Limiter reduction</dt><dd>{sample.limiterReductionDb?.toFixed(1) ?? '—'}</dd>
+      <dt>Audio processing load</dt><dd>{sample.processingLoad == null ? '—' : (sample.processingLoad * 100).toFixed(0) + '% of block time'}</dd>
     </dl>
     {channelError && <p role="alert">{channelError}</p>}
   </>
+}
+
+function Spectrogram({ player }: { player: Player }) {
+  const { sample, error } = useSignal(player)
+  return <section className="tool-card"><h3>Live spectrogram</h3><p>Recent time runs left to right. Low frequencies are at the bottom; brighter colors mean stronger energy.</p>
+    {error ? <p role="alert">{error}</p> : !sample?.spectrum.length && <p role="status">Waiting for live signal.</p>}
+    <LiveSpectrogram sample={error ? undefined : sample} large /></section>
 }
 
 function Meters({ title, labels, values }: { title: string; labels: string[]; values: Meter[] }) {

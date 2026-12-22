@@ -28,9 +28,10 @@ export function handlePlaybackShortcut(event: KeyboardEvent, player: Player, not
 
   const { track, desktop } = player.snapshot()
   const key = event.key.toLowerCase()
+  if ((key === 'arrowup' || key === 'arrowdown') &&
+      target?.closest('.catalog-scroll, .queue-scroll, .player-tab-panel, .full-content')) return
   if (key === ' ' && track && !event.shiftKey) {
-    const button = target?.closest('button, summary, [role="button"]')
-    if (button?.matches(':focus-visible')) return
+    if (target?.closest('button, summary, [role="button"]')) return
     event.preventDefault()
     if (!event.repeat) notify(player.togglePlayback())
   } else if ((key === 'arrowleft' || key === 'arrowright') && track) {

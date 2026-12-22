@@ -14,7 +14,8 @@ internal static partial class CueSheet
         string album = "", albumArtist = "", title = "", artist = "";
         int number = 0;
         bool isAudio = false;
-        foreach (string raw in await File.ReadAllLinesAsync(path, cancellation))
+        using var lines = new StringReader(await MediaLimits.ReadListAsync(path, System.Text.Encoding.UTF8, cancellation));
+        while (lines.ReadLine() is { } raw)
         {
             string line = raw.Trim();
             int split = line.IndexOf(' ');

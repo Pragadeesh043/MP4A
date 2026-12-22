@@ -16,6 +16,8 @@ public sealed partial class MainWindow : Window
     private Track? track;
     private Playback? playback;
     private CancellationTokenSource? preparingPlayback;
+    // The dispatcher owns the chain. A timed-out native call retains its session until it returns.
+    private Task pcmLifecycle = Task.CompletedTask;
     private bool playbackRequested;
     private int channel;
     private double resumePosition;
@@ -23,6 +25,9 @@ public sealed partial class MainWindow : Window
     private bool ready, importing, choosingMusic, presentationVisible = true;
     private bool mediaToolsAvailable, choosingFFmpeg;
     private DspSettings dsp = DspSettings.Flat();
+#if MP4A_DEV
+    private bool activationReported;
+#endif
     private Task fileActivation = Task.CompletedTask;
 
     internal void OpenActivatedFiles(IEnumerable<string> arguments)
@@ -83,9 +88,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Media.FFmpegFolder = library.Get<string>("ffmpeg-folder");
         mediaToolsAvailable = Media.HasFFmpeg;
-        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "MP4A.ico"));
+        AppWindow.SetIcon(Path.Combine(AppContext.BaseDirectory, "Assets", "Logo V2.ico"));
         InitializeCaption();
-        ApplyGlassroomTheme(dark: true);
+        ApplyGlassroomTheme(true);
         var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Primary).WorkArea;
         double scale = WindowPresentation.DpiScale(WindowNative.GetWindowHandle(this));
         int Pixels(int units) => (int)Math.Round(units * scale);
@@ -117,6 +122,12 @@ public sealed partial class MainWindow : Window
             InspectPlaybackHealth(session);
 #if MP4A_DEV
             session.LogBufferEvents();
+            if (!activationReported && session.Position >= 1 && session.State == PlaybackState.Playing &&
+                Environment.GetEnvironmentVariable("MP4A_VERIFY_ACTIVATION") == "1")
+            {
+                activationReported = true;
+                Diagnostics.Write("Activation check", "Playback advanced past one second.");
+            }
 #endif
             if (session.Underruns > 0 && status.Length == 0)
                 status = "Audio buffer ran low during playback.";
@@ -388,16 +399,18 @@ public sealed partial class MainWindow : Window
             return;
         int request = ++generation;
         preparingPlayback?.Cancel();
-        Stop();
         resumePosition = seconds;
         if (track is not { } selected)
+        {
+            Stop();
             return;
+        }
         if (outputDevice is not { } device)
         {
+            Stop();
             status = "Select a Windows audio output.";
             return;
         }
-        playbackRequested = play;
         using var preparation = new CancellationTokenSource();
         preparingPlayback = preparation;
         try
@@ -414,15 +427,26 @@ public sealed partial class MainWindow : Window
                 outputProfile.Sharper, ImpulsePath: settings.ImpulsePath, MinimumPhase: outputProfile.MinimumPhase,
                 AsioDriver: outputProfile.AsioDriver, Preparation: preparation.Token, NextTrack: repeatOne ? null : current => queue(current, false),
                 MemoryLimitMiB: outputProfile.MemoryLimitMiB, CanAdvance: () => Volatile.Read(ref queueRevision) == revision,
-                PauseFadeMilliseconds: outputProfile.PauseFadeMilliseconds, CavernAtmos: outputProfile.CavernAtmos);
+                PauseFadeMilliseconds: outputProfile.PauseFadeMilliseconds, CavernAtmos: outputProfile.CavernAtmos,
+                StrictPcm: outputProfile.StrictPcm, MatrixHeadroom: outputProfile.MatrixHeadroom);
             status = options.Memory ? "Decoding track to RAM…" : "Opening audio stream…";
+            // Decode and prepare the next rate while the previous output is still playing.
+            // Exclusive endpoints are closed before opening the replacement session.
             var session = await Task.Run(() => new Playback(selected, device, route, seconds, settings, volume, options));
             if (request != generation || !ready)
             {
-                session.Dispose();
+                await Task.Run(session.Dispose);
                 return;
             }
-            playback = session;
+            Stop();
+            playbackRequested = play;
+            try { await pcmLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token); }
+            catch { await Task.Run(session.Dispose); throw; }
+            if (request != generation || !ready)
+            {
+                await Task.Run(session.Dispose);
+                return;
+            }
             session.Stopped += (_, args) => DispatcherQueue.TryEnqueue(() =>
             {
                 if (!ReferenceEquals(session, playback))
@@ -446,7 +470,32 @@ public sealed partial class MainWindow : Window
                 else _ = repeatOne ? StartAsync(0) : MoveAsync(1);
             });
             session.SetAnalysisEnabled(presentationVisible && liveSignal);
-            session.Open(device, WindowNative.GetWindowHandle(this));
+            var window = WindowNative.GetWindowHandle(this);
+            if (route is Route.NativeDsd or Route.Dop or Route.AsioPcm)
+            {
+                playback = session;
+                session.Open(device, window);
+            }
+            else
+            {
+                var opening = Task.Run(() => session.Open(device, window));
+                var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                pcmLifecycle = released.Task;
+                try
+                {
+                    await opening.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
+                    if (request != generation || !ready)
+                        return;
+                    playback = session;
+                }
+                finally
+                {
+                    if (!ReferenceEquals(playback, session))
+                        _ = ReleaseFailedOpenAsync(opening, session, released);
+                    else
+                        released.TrySetResult();
+                }
+            }
             disconnectedTrackId = null;
             RecordPlaybackRoute(session);
             session.Update(dsp, DigitalVolume());
@@ -463,7 +512,9 @@ public sealed partial class MainWindow : Window
                 status = session.CavernFallback ?? "";
                 if (!playbackRequested)
                     return;
-                session.Play();
+                await session.ResumeAsync().WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
+                if (request != generation || !ready || !ReferenceEquals(playback, session) || !playbackRequested)
+                    return;
                 RememberPlayed(selected.Key);
                 if (countPlay && seconds == 0)
                     CountPlay(selected);
@@ -495,8 +546,24 @@ public sealed partial class MainWindow : Window
         {
             InspectPlaybackHealth(session);
             healthSession = null;
-            session.Dispose();
+            if (session.OutputRoute is Route.NativeDsd or Route.Dop or Route.AsioPcm)
+                session.Dispose();
+            else
+                pcmLifecycle = ClosePcmAsync(Task.CompletedTask, session);
         }
+    }
+
+    private static async Task ReleaseFailedOpenAsync(Task opening, Playback session, TaskCompletionSource released)
+    {
+        try { await ClosePcmAsync(opening, session).ConfigureAwait(false); }
+        finally { released.TrySetResult(); }
+    }
+
+    private static async Task ClosePcmAsync(Task opening, Playback session)
+    {
+        try { await opening.ConfigureAwait(false); }
+        catch (Exception error) { Diagnostics.Write("Opening PCM output", error); }
+        await Task.Run(() => Diagnostics.Cleanup("Closing PCM session", session.Dispose)).ConfigureAwait(false);
     }
 
     private async Task MoveAsync(int direction)
@@ -534,8 +601,10 @@ public sealed partial class MainWindow : Window
                 DisplayTrack(selected);
                 await StartAsync(0);
             }
-            else if (shuffleEnabled && direction > 0 && playback is null)
-                status = "Shuffle finished. Select a track to start a new shuffle.";
+            else if (direction > 0)
+                status = shuffleEnabled && playback is null
+                    ? "Shuffle finished. Select a track to start a new shuffle."
+                    : "No playable track follows this one.";
         });
     }
 

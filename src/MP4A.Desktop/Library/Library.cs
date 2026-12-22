@@ -151,23 +151,7 @@ internal static class Media
     {
         using var process = Start("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe", "-select_streams", "a:0",
             "-show_streams", "-show_format", "-of", "json=string_validation=replace", "-i", path);
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        try
-        {
-            await process.WaitForExitAsync(cancellation);
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            try { process.Kill(); }
-            catch (InvalidOperationException) { }
-            await process.WaitForExitAsync();
-            await Task.WhenAll(output, error);
-            throw;
-        }
-        if (process.ExitCode != 0)
-            throw new FFmpegFailure(process.StartInfo.FileName, process.ExitCode, await error);
-        using var json = JsonDocument.Parse(await output);
+        using var json = JsonDocument.Parse(await MediaLimits.ProbeAsync(process, cancellation));
         var root = json.RootElement;
         var streams = root.GetProperty("streams");
         if (streams.GetArrayLength() == 0)
@@ -205,13 +189,10 @@ internal static class Media
     {
         using var process = Start("ffprobe", "-v", "error", "-protocol_whitelist", "file,pipe",
             "-select_streams", "v:disp:attached_pic", "-show_streams", "-of", "json", "-i", path);
-        var output = process.StandardOutput.ReadToEndAsync();
-        var error = process.StandardError.ReadToEndAsync();
-        await process.WaitForExitAsync();
-        await error;
-        if (process.ExitCode != 0)
-            return [];
-        using var json = JsonDocument.Parse(await output);
+        string output;
+        try { output = await MediaLimits.ProbeAsync(process); }
+        catch (FFmpegFailure) { return []; }
+        using var json = JsonDocument.Parse(output);
         var streams = json.RootElement.GetProperty("streams");
         return streams.EnumerateArray().Select((stream, index) =>
         {
@@ -249,7 +230,7 @@ internal static class Media
             try { if (!process.HasExited) process.Kill(entireProcessTree: true); }
             catch (Exception error) when (error is InvalidOperationException or Win32Exception) { }
         });
-        var error = process.StandardError.ReadToEndAsync();
+        var error = MediaLimits.CaptureAsync(process.StandardError);
         using var data = new MemoryStream();
         await process.StandardOutput.BaseStream.CopyToAsync(data, cancellation).ConfigureAwait(false);
         await process.WaitForExitAsync(cancellation).ConfigureAwait(false);
@@ -282,15 +263,23 @@ internal sealed partial class Library
 {
     private readonly string connectionString;
 
-    public Library(string? dataDirectory = null)
+    public Library(string? dataDirectory = null, string? applicationVersion = null)
     {
         string folder = dataDirectory ?? Diagnostics.DataDirectory;
         Directory.CreateDirectory(folder);
+        if (LibraryRecovery.RestorePending(folder))
+            throw new InvalidOperationException("A library restore was interrupted. Run Restore Library Backup again before opening this profile.");
+        string databasePath = Path.Combine(folder, "library.db");
+        bool existing = File.Exists(databasePath);
         connectionString = new SqliteConnectionStringBuilder
         {
-            DataSource = System.IO.Path.Combine(folder, "library.db")
+            DataSource = databasePath
         }.ToString();
         using var db = Open();
+        string version = applicationVersion ?? typeof(Library).Assembly.GetName().Version!.ToString();
+        bool versionChanged = ReadProfileVersion(db) != version;
+        if (existing && versionChanged)
+            LibraryRecovery.CreateBackup(db, folder, "before-upgrade");
         using var command = db.CreateCommand();
         command.CommandText = """
             PRAGMA journal_mode=WAL;
@@ -315,6 +304,28 @@ internal sealed partial class Library
                 album_name TEXT COLLATE NOCASE, filename TEXT COLLATE NOCASE, duration REAL, added INTEGER);
             """;
         command.ExecuteNonQuery();
+        if (versionChanged)
+        {
+            command.CommandText = "INSERT OR REPLACE INTO settings VALUES ('library-application-version', $version)";
+            command.Parameters.AddWithValue("$version", version);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private static string? ReadProfileVersion(SqliteConnection db)
+    {
+        using var command = db.CreateCommand();
+        command.CommandText = "SELECT 1 FROM sqlite_master WHERE type='table' AND name='settings'";
+        if (command.ExecuteScalar() is null)
+            return null;
+        command.CommandText = "SELECT data FROM settings WHERE name='library-application-version'";
+        return command.ExecuteScalar() as string;
+    }
+
+    public string BackupBeforeReset()
+    {
+        using var db = Open();
+        return LibraryRecovery.CreateBackup(db, Path.GetDirectoryName(db.DataSource)!, "before-reset");
     }
 
     private SqliteConnection Open() => SoundroomSqlite.Open(connectionString);

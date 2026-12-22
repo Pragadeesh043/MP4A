@@ -1,5 +1,67 @@
 # Changelog
 
+## v1.0.11
+
+### Audio and playback
+
+- Add an experimental stereo ASIO PCM route and an output format probe for supported exclusive PCM rates and depths.
+- Add an optional 20 Hz subsonic filter, validate FIR impulse files before use, and show processing load in Live Signal.
+- Reserve proportional headroom when stereo width exceeds 100%, preventing width-only clipping. The popping heard during testing was no longer present in the user's follow-up test.
+- Document resampler behavior and a reproducible tone measurement.
+
+### Player interface
+
+- Add a scrolling spectrogram to Now Playing and Signal Inspector with a blue, cyan, green, yellow, and red intensity scale.
+- Show only the album name beneath the Discover carousel.
+- Keep the desktop Now Playing page within the window while allowing the signal panel to scroll internally.
+- Add short, accessible explanations to Live Signal and a plain-language audio guide in Settings.
+
+### Verification notes
+
+- Web and desktop builds, desktop bridge checks, and the DSP width regression check passed during development.
+- ASIO PCM, device switching, FIR import, and the final Now Playing layout still require hands-on checks on representative hardware before Store submission.
+
+
+## v1.0.10 — release candidate
+
+Changes since the v1.0.9 release source (`19db924`). Installed upgrade and rollback must pass before release.
+
+### Library, playlists, and recovery
+
+- Library searches album titles as you type, with case-insensitive partial matches. Search opens an album directly, Back restores results, and Clear returns to the normal Songs view even from album detail. The browser demo and desktop bridge use the same title-only behavior.
+- Narrator announces the match count and the no-match result. The status region remains mounted while Library switches between result views.
+- MP4A creates complete SQLite snapshots before resetting the library and before a different app version initializes an existing library. Snapshots include committed WAL changes, playlists, sources, output settings, and DSP presets. A failed snapshot blocks the operation.
+- Restore a snapshot with `--restore-library-backup`. MP4A validates the selected backup, preserves healthy live data before replacing it, quarantines a corrupt database and its sidecars, and blocks normal startup after an interrupted recovery until restore is retried. A second instance cannot restore a profile that is open.
+- M3U/M3U8 import asks before opening explicit UNC network entries and reports skipped network entries. Path checks and probing support cancellation. Playlist and CUE parsing now bound file size and line length, with BOM handling retained for CUE files.
+
+### Windows and player interface
+
+- Use Logo V2 for the desktop executable, window icon, and web branding.
+- Keep the player dark regardless of the Windows theme. Retain the original font sizes and hidden scrollbars, and improve contrast for artwork-derived text and controls.
+- When the web player fails to start, Windows exposes **Reload Glassroom**. Recover with Tab then Enter or Alt+R. Browser demo failures have a Retry button. The Windows caption controls leave the tab order while recovery is available.
+- Now Playing traps focus inside the open queue, restores focus when it closes, and makes the background inactive while the queue is modal. Playback controls respect focused buttons and scrollable areas when handling keyboard shortcuts.
+- The seek bar previews the time under the pointer. Next track and the taskbar widget use the actual availability of a next track.
+- Refresh the README screenshot gallery with current player, library, and signal views.
+
+### Playback and audio processing
+
+- Add opt-in **Strict direct PCM** per exclusive endpoint. It bypasses startup and pause envelopes and drains pending audio on pause. Abrupt pauses can click.
+- Add opt-in **Matrix headroom** for stereo downmix to reduce coherent multichannel peaks. The existing attenuation remains the default.
+- Apply track gain at the decoded frame boundary during gapless playback, while keeping the DSP processing chain continuous.
+- Move PCM startup and cleanup off the UI thread, serialize device close and reopen, and bound driver waits. WASAPI coalesces pending play/pause requests and avoids holding the request lock across driver calls.
+- Skip direct PCM analysis conversion when meters are off. Report source underruns, unfilled frames, and empty device buffers, with startup observations tracked separately.
+- Validate native ASIO DSD packet alignment and channel pointers. Managed playback errors schedule a single completion. Hardware ASIO DSD and DoP remain separate release checks.
+- Bound FFprobe metadata and subprocess diagnostics, add a PCM read watchdog, report decoder errors and partial frames, and allow terminated FFmpeg children time to exit. Stream unknown-duration sources and reserve preload memory against both the user limit and a shared cap.
+- Bound and reuse Cavern packet parser buffers. Track timestamp gaps and reversals, add optional `MP4A_TRACE_CAVERN` diagnostics, and safely fall back when Cavern cannot render the stream. Keep decoder and renderer cleanup safe for non-object E-AC-3.
+
+### Delivery, verification, and operations
+
+- Installer builds record the installer and staged file hashes, executable signature status, tool versions, FFmpeg decoder/build details, and resolved npm and NuGet inputs. Trusted signing remains a release gate.
+- Validate desktop bridge request IDs and protocol before dispatch, ignore replayed request IDs, cap outstanding browser requests, and explain when a timeout leaves the operation’s outcome unconfirmed.
+- Record local startup, reset, and restore health events with session IDs and app versions. The new events omit file paths, track names, and exception text.
+- Add a Windows source workflow and regression checks for decoder correctness, gain and headroom, playback, media limits, USB and device validation, bridge admission, library recovery, and catalog load. Add isolated-profile and release-evidence procedures.
+- Document the UI improvement playbook with the album search example, WebView2 audit guardrails, architecture and audio findings, hardware validation, production readiness, and the rollback and escalation runbook.
+
 ## v1.0.9
 
 ### Artwork

@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { HelpTip } from './HelpTip'
 
 type Series = { values: number[]; horizontal?: number[]; secondary?: boolean }
 
-export function Plot({ label, points, bars = false }: { label: string; points: Series[]; bars?: boolean }) {
+export function Plot({ label, points, bars = false, help }: { label: string; points: Series[]; bars?: boolean; help?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [size, setSize] = useState({ width: 0, height: 0 })
   useLayoutEffect(() => {
@@ -60,5 +61,6 @@ export function Plot({ label, points, bars = false }: { label: string; points: S
     }
   }, [points, size, bars])
 
-  return <figure className="tool-plot"><figcaption>{label}</figcaption><canvas ref={canvas} role="img" aria-label={label} /></figure>
+  return <figure className="tool-plot"><figcaption>{label}{help && <HelpTip label={label}>{help}</HelpTip>}</figcaption>
+    <canvas ref={canvas} role="img" aria-label={label} /></figure>
 }
