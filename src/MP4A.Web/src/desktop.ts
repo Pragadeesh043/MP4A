@@ -52,10 +52,11 @@ export type GraphicEqPreset = {
 }
 export type DspView = {
   settings: Dsp; impulse: string | null; impulseDetails?: string | null; presets: string[]; curvePresets: GraphicEqPreset[]
+  autoEqPreview?: { settings: Dsp; details: string; left: number[]; right: number[] } | null
   pendingImpulse?: string | null; pendingImpulseDetails?: string | null
   left: number[]; right: number[]; bypassed: boolean
 }
-export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'impulse' | 'applyImpulse' | 'discardImpulse' | 'clearImpulse' | 'toggleImpulse'
+export type DspAction = 'preview' | 'apply' | 'reset' | 'load' | 'save' | 'autoeq' | 'applyAutoEq' | 'cancelAutoEq' | 'impulse' | 'applyImpulse' | 'discardImpulse' | 'clearImpulse' | 'toggleImpulse'
 export type ListeningProfile = {
   name: string; deviceId: string; headphone: string | null; eqSource: string | null; target: string
   output: OutputProfile & { volume: number; dsp: Dsp }

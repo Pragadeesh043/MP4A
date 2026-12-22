@@ -8,22 +8,26 @@ public sealed partial class MainWindow
     private string? pendingImpulsePath;
     private string? pendingImpulseDetails;
     private double pendingImpulseTrimDb;
+    private DspSettings? pendingAutoEq;
+    private string? pendingAutoEqDetails;
     private object ReadDsp(DspSettings? preview = null)
     {
         var settings = preview ?? dsp;
         int rate = playback?.WaveFormat.SampleRate ?? 48000;
-        double[] Response(EqChannel channel)
+        double[] Response(DspSettings source, EqChannel channel)
         {
-            var filters = settings.Filters(rate, channel);
-            double preamp = settings.Preamp + settings.PresetTrimDb;
+            var filters = source.Filters(rate, channel);
+            double preamp = source.Preamp + source.PresetTrimDb;
             return Enumerable.Range(0, 120).Select(index =>
-                settings.Enabled ? preamp + filters.Sum(filter => filter.Response(
+                source.Enabled ? preamp + filters.Sum(filter => filter.Response(
                     Math.Min(20 * Math.Pow(1000, index / 119.0), rate / 2.0), rate)) : 0).ToArray();
         }
         return new { settings = settings with { ImpulsePath = null }, impulse = Path.GetFileName(dsp.ImpulsePath), impulseDetails,
+            autoEqPreview = pendingAutoEq is null ? null : new { settings = pendingAutoEq, details = pendingAutoEqDetails,
+                left = Response(pendingAutoEq, EqChannel.Left), right = Response(pendingAutoEq, EqChannel.Right) },
             pendingImpulse = Path.GetFileName(pendingImpulsePath), pendingImpulseDetails,
             curvePresets = GraphicEqPreset.All,
-            presets = library.Presets().Keys.Order().ToArray(), left = Response(EqChannel.Left), right = Response(EqChannel.Right),
+            presets = library.Presets().Keys.Order().ToArray(), left = Response(settings, EqChannel.Left), right = Response(settings, EqChannel.Right),
             bypassed = playback is { IsProcessed: false } };
     }
 
@@ -59,11 +63,28 @@ public sealed partial class MainWindow
             case "autoeq":
                 if (await PickFile(".txt") is { } eq)
                 {
-                    var imported = AutoEq.Read(await File.ReadAllTextAsync(eq.Path));
+                    var imported = await AutoEq.ReadFileAsync(eq.Path);
                     AutoEq.ValidateImported(imported);
-                    await ApplyDsp(imported);
-                    status = $"Imported {imported.Parametric.Length} EQ bands from {eq.Name}.";
+                    pendingAutoEq = imported;
+                    double peak = imported.Parametric.Where(band => band.Active).Sum(band => Math.Max(0, band.Gain)) + imported.Preamp;
+                    pendingAutoEqDetails = $"{imported.Parametric.Length} filters · preamp {imported.Preamp:0.0} dB · " +
+                        $"estimated peak {peak:0.0} dB · conservative headroom {Math.Max(0, peak + 1):0.0} dB · peak limiter recommended";
                 }
+                break;
+            case "applyAutoEq":
+                if (pendingAutoEq is null)
+                    throw new InvalidOperationException("Preview an AutoEQ file before applying it.");
+                if (!args.TryGetProperty("confirmed", out var confirmed) || !confirmed.GetBoolean())
+                    throw new InvalidOperationException("Confirm the AutoEQ preview before applying it.");
+                var autoEq = pendingAutoEq;
+                pendingAutoEq = null;
+                pendingAutoEqDetails = null;
+                await ApplyDsp(autoEq with { ImpulsePath = dsp.ImpulsePath, ImpulseBypassed = dsp.ImpulseBypassed,
+                    Limiter = true, Headroom = Math.Max(1, dsp.Headroom) });
+                break;
+            case "cancelAutoEq":
+                pendingAutoEq = null;
+                pendingAutoEqDetails = null;
                 break;
             case "impulse":
                 if (await PickFile(".wav") is { } wav)

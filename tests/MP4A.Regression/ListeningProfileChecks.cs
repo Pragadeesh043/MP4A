@@ -12,6 +12,10 @@ internal static class ListeningProfileChecks
         catch (IOException) { }
         try { _ = AutoEq.Read("Preamp: -25 dB\nFilter 1: ON PK Fc 1000 Hz Gain 0 dB Q 1\n"); throw new Exception("AutoEQ accepted excessive preamp."); }
         catch (IOException) { }
+        string oversizedAutoEq = Path.Combine(root, "oversized-autoeq.txt");
+        File.WriteAllText(oversizedAutoEq, new string('x', AutoEq.MaxImportBytes + 1));
+        try { _ = AutoEq.ReadFileAsync(oversizedAutoEq).GetAwaiter().GetResult(); throw new Exception("Oversized AutoEQ was accepted."); }
+        catch (IOException) { }
         Console.WriteLine("PASS AutoEQ rejects unsafe gain and preamp values");
         var filter = imported.Filters(rate)[0];
         double expectedDb = imported.Preamp + filter.Response(1000, rate);

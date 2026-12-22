@@ -15,4 +15,10 @@
     <Reference Include="$(AppDir)/Microsoft.Data.Sqlite.dll" />
     <Reference Include="$(AppDir)/SQLitePCLRaw*.dll" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="..\fixtures\flac-identity.flac" CopyToOutputDirectory="PreserveNewest" Link="test-fixtures\flac-identity.flac" />
+    <None Include="..\fixtures\flac-source.wav" CopyToOutputDirectory="PreserveNewest" Link="test-fixtures\flac-source.wav" />
+    <None Include="..\fixtures\stereo-eac3.m4a" CopyToOutputDirectory="PreserveNewest" Link="test-fixtures\stereo-eac3.m4a" />
+    <None Include="..\fixtures\surround-eac3.m4a" CopyToOutputDirectory="PreserveNewest" Link="test-fixtures\surround-eac3.m4a" />
+  </ItemGroup>
 </Project>

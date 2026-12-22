@@ -181,8 +181,11 @@ try
         Check(network, "CUE network reference classification");
     }
     Console.WriteLine("PASS CUE network references require explicit consent");
-    var flac = await ConvertFixture(next, "flac", "track.flac");
-    using (var decoder = new PcmDecoder(flac, 0, 48000, "s16le"))
+    string flac = Path.Combine(root.FullName, "track.flac");
+    File.Copy(Path.Combine(AppContext.BaseDirectory, "test-fixtures", "flac-identity.flac"), flac, true);
+    string flacSource = Path.Combine(AppContext.BaseDirectory, "test-fixtures", "flac-source.wav");
+    var flacTrack = await Media.ProbeAsync(flac);
+    using (var decoder = new PcmDecoder(flacTrack, 0, 48000, "s16le"))
     {
         var bytes = new byte[8192 * 4];
         int count = 0;
@@ -192,17 +195,20 @@ try
             if (read == 0) break;
             count += read;
         }
-        Check(bytes.SequenceEqual(File.ReadAllBytes(next.Path)[44..]), "FLAC PCM identity");
+        Check(bytes.SequenceEqual(File.ReadAllBytes(flacSource)[44..]), "FLAC PCM identity");
     }
     if (CavernSource.Available)
     {
-        var stereo = await ConvertFixture(next, "eac3", "stereo.m4a");
+        string stereoPath = Path.Combine(root.FullName, "stereo.m4a");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "test-fixtures", "stereo-eac3.m4a"), stereoPath, true);
+        var stereo = await Media.ProbeAsync(stereoPath);
         using (var candidate = CavernSource.TryOpen(stereo, 0, default))
             Check(candidate == null, "unsupported stereo E-AC-3 fallback");
         using (var pcm = new PcmDecoder(stereo, 0, 48000, "f64le"))
             Check(pcm.Read(new byte[4096]) > 0, "stereo E-AC-3 fallback audio");
-        var surround = await Fixture("surround.wav", 48000, 6, 0);
-        var plain = await ConvertFixture(surround, "eac3", "plain.m4a");
+        string surroundPath = Path.Combine(root.FullName, "surround.m4a");
+        File.Copy(Path.Combine(AppContext.BaseDirectory, "test-fixtures", "surround-eac3.m4a"), surroundPath, true);
+        var plain = await Media.ProbeAsync(surroundPath);
         Check(plain.Channels == 6 && CavernSource.Supports(plain), "Cavern E-AC-3 recognition");
         for (int i = 0; i < 3; i++)
         {
@@ -247,17 +253,6 @@ finally
             break;
         }
     }
-}
-
-async Task<Track> ConvertFixture(Track source, string codec, string name)
-{
-    string file = Path.Combine(root.FullName, name);
-    using var process = Media.Start("ffmpeg", "-nostdin", "-v", "error", "-i", source.Path, "-c:a", codec,
-        "-f", codec == "eac3" ? "mp4" : "flac", file);
-    var errors = MediaLimits.CaptureAsync(process.StandardError);
-    await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(15));
-    if (process.ExitCode != 0) throw new IOException(await errors);
-    return await Media.ProbeAsync(file);
 }
 
 async Task<Track> Fixture(string name, int frames, short channels, short level)

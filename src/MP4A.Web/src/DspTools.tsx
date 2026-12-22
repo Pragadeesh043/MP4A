@@ -60,7 +60,9 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
   const modified = JSON.stringify(draft) !== JSON.stringify(view.settings)
   const selectedCurve = view.curvePresets?.find(curve => curve.id === draft.graphicPreset ||
     (curve.isFlat && draft.graphic.every(gain => gain === 0)))
-  const response = modified && preview?.draft === draft ? preview.response : view
+  const response = view.autoEqPreview
+    ? { ...view, left: view.autoEqPreview.left, right: view.autoEqPreview.right }
+    : modified && preview?.draft === draft ? preview.response : view
 
   useEffect(() => {
     if (!modified || busy) return
@@ -90,7 +92,7 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
         const applied = await player.send('editDsp', { action: 'apply', settings: draft })
         setView(applied)
       }
-      const result = await player.send('editDsp', { action, settings: action === 'apply' ? draft : undefined,
+      const result = await player.send('editDsp', { action, confirmed: action === 'applyAutoEq', settings: action === 'apply' ? draft : undefined,
         name: action === 'load' ? preset : name })
       setView(result)
       if (action === 'toggleImpulse') {
@@ -156,6 +158,14 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
           </div>
         </div>
       </details>
+      {view.autoEqPreview && <section className="tool-card" role="status">
+        <h3>AutoEQ preview</h3>
+        <p>{view.autoEqPreview.details}. The modeled response is shown in the graph above. This is a software estimate, not a measurement of your headphones.</p>
+        <div className="tool-actions">
+          <button type="button" className="primary-action" onClick={() => run('applyAutoEq')}>Confirm and apply AutoEQ</button>
+          <button type="button" className="load-more" onClick={() => run('cancelAutoEq')}>Cancel preview</button>
+        </div>
+      </section>}
       <details><summary>10-band graphic EQ</summary><div className="tool-fields tool-section">
         <label>Curve preset<select value={selectedCurve?.id ?? ''} onChange={event => {
           const curve = view.curvePresets?.find(curve => curve.id === event.target.value)

@@ -5,6 +5,16 @@ namespace Soundroom;
 
 internal static partial class AutoEq
 {
+    internal const int MaxImportBytes = 512 * 1024;
+
+    internal static async Task<DspSettings> ReadFileAsync(string path, CancellationToken cancellation = default)
+    {
+        var info = new FileInfo(path);
+        if (info.Length > MaxImportBytes)
+            throw new IOException("The AutoEQ file is too large. Choose a file smaller than 512 KiB.");
+        return Read(await File.ReadAllTextAsync(path, cancellation));
+    }
+
     public static DspSettings Read(string text)
     {
         var preamp = Preamp().Match(text);

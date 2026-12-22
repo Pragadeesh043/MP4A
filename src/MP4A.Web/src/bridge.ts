@@ -111,7 +111,7 @@ export type Commands = {
   booklet: { args: { id: string }; result: BookletAsset[] }
   bookletPage: { args: { id: string; index: number; page: number }; result: BookletPage }
   dsp: { args: Record<string, never>; result: DspView }
-  editDsp: { args: { action: DspAction; name?: string; settings?: Dsp }; result: DspView }
+  editDsp: { args: { action: DspAction; name?: string; settings?: Dsp; confirmed?: boolean }; result: DspView }
   listeningProfiles: { args: Record<string, never>; result: ListeningProfilesView }
   saveListeningProfile: { args: { name: string; headphone: string; eqSource: string; target: string; dsp: Dsp }; result: ListeningProfilesView }
   applyListeningProfile: { args: { name: string; confirmed: boolean }; result: ListeningProfilesView }
