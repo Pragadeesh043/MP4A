@@ -61,7 +61,7 @@ export function ListeningProfiles({ player }: { player: Player }) {
     return () => { active = false }
   }, [player, settings])
   async function save() {
-    if (!settings || !selected) return
+    if (!settings || !selected || comparison === 'before') return
     setBusy(true); setMessage('')
     try {
       const result = await player.bridge.request('saveListeningProfile', {
@@ -164,9 +164,10 @@ export function ListeningProfiles({ player }: { player: Player }) {
           Use suggested headroom · {recommendedPreamp.toFixed(1)} dB</button>}</div>
       <div className="listening-save"><label>Name this profile<input value={name} maxLength={100}
         onChange={event => setName(event.target.value)} placeholder={`${selected.model} · everyday`} /></label>
-        <button type="button" className="primary-action" disabled={busy || !name.trim()}
+        <button type="button" className="primary-action" disabled={busy || !name.trim() || comparison === 'before'}
           onClick={() => void save()}>Save profile</button></div>
-      <p className="listening-hint">Saving keeps the current output route, volume, crossfeed, loudness and FIR settings. It does not change playback until you apply it.</p>
+      <p className="listening-hint">{comparison === 'before' ? 'Choose Hear after before saving a profile.' :
+        'Saving keeps the current output route, volume, crossfeed, loudness and FIR settings. It does not change playback until you apply it.'}</p>
     </section>}
 
     <section className="listening-panel" aria-labelledby="saved-profiles-title">

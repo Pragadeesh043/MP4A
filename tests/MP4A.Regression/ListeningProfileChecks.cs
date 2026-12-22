@@ -72,6 +72,29 @@ internal static class ListeningProfileChecks
             ListeningProfileStateLogic.MatchesLive(saved.Profiles[0], "missing-device", live with { Volume = 42 }))
             throw new Exception("Listening profile active-state matching changed.");
         Console.WriteLine("PASS listening profile active state follows live route and settings");
+        var active = saved.Profiles.Single();
+        var rollback = active with { Name = "Previous" };
+        var activeState = saved with { Active = active.Name, Previous = rollback };
+        var replacement = active with { Name = active.Name.ToUpperInvariant(),
+            Output = active.Output with { Dsp = imported with { Preamp = -12 } } };
+        var exactOverwrite = activeState.WithSavedProfile(replacement with { Name = active.Name });
+        if (exactOverwrite.Active is not null || exactOverwrite.Profiles.Count != 1)
+            throw new Exception("Saving an active profile under the same name must clear Active.");
+        var overwritten = activeState.WithSavedProfile(replacement);
+        if (overwritten.Active is not null || overwritten.Profiles.Count != 1 ||
+            overwritten.Profiles[0].Output.Dsp?.Preamp != -12)
+            throw new Exception("Overwriting the active profile must clear Active and save the replacement.");
+        if (overwritten.Previous != rollback || activeState.Profiles[0] != active || active.Output.Dsp?.Preamp != -6)
+            throw new Exception("Saving a profile must preserve the live snapshot and rollback state.");
+        var unrelated = activeState.WithSavedProfile(replacement with { Name = "Other" });
+        if (unrelated.Active != active.Name || unrelated.Profiles.Count != 2 || unrelated.Previous != rollback)
+            throw new Exception("Saving an unrelated profile must preserve the active profile and undo state.");
+        library.Put("listening-profiles-v1", overwritten);
+        var persisted = new Library(profilePath, "fixture-v1").Get<ListeningProfileState>("listening-profiles-v1");
+        if (persisted is null || persisted.Active is not null || persisted.Profiles.Single().Output.Dsp?.Preamp != -12 ||
+            persisted.Previous?.Name != rollback.Name)
+            throw new Exception("Overwritten profile and cleared Active state did not persist.");
+        Console.WriteLine("PASS active profile overwrite, case-insensitive matching, and rollback preservation");
         using (var db = SoundroomSqlite.Open($"Data Source={Path.Combine(profilePath, "library.db")}"))
         using (var command = db.CreateCommand())
         {

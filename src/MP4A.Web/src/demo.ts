@@ -227,13 +227,17 @@ export class DemoBridge implements Bridge {
           left: Array(120).fill(settings.preamp), right: Array(120).fill(settings.preamp), bypassed: false }
       }
       case 'listeningProfiles': return this.demoListeningProfiles()
-      case 'saveListeningProfile':
-        this.demoProfiles = this.demoProfiles.filter(item => item.name !== args.name)
-        this.demoProfiles.push({ name: args.name, headphone: args.headphone, eqSource: args.eqSource,
+      case 'saveListeningProfile': {
+        const name = args.name.trim()
+        const key = name.toUpperCase()
+        this.demoProfiles = this.demoProfiles.filter(item => item.name.toUpperCase() !== key)
+        if (this.demoActive?.toUpperCase() === key) this.demoActive = null
+        this.demoProfiles.push({ name, headphone: args.headphone, eqSource: args.eqSource,
           target: args.target, deviceId: 'demo-headphones', output: { route: 0, volumeMode: 0, volume: 70,
             memory: false, memoryLimitMiB: 512, targetRate: 0, outputBits: 24, sharper: false,
             dopConfirmed: false, minimumPhase: false, asioDriver: null, pauseFadeMilliseconds: 400, dsp: args.dsp } })
         return this.demoListeningProfiles()
+      }
       case 'applyListeningProfile': {
         const profile = this.demoProfiles.find(item => item.name === args.name)
         if (!profile) throw new Error('Profile unavailable.')
