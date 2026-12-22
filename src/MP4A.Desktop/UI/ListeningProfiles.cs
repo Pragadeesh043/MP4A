@@ -6,7 +6,18 @@ internal sealed record ListeningProfile(string Name, string DeviceId, string? He
     string Target, OutputProfile Output);
 
 internal sealed record ListeningProfileState(List<ListeningProfile> Profiles, ListeningProfile? Previous = null,
-    string? Active = null);
+    string? Active = null)
+{
+    public ListeningProfileState WithSavedProfile(ListeningProfile profile)
+    {
+        var profiles = Profiles.Where(item => !item.Name.Equals(profile.Name, StringComparison.OrdinalIgnoreCase)).ToList();
+        profiles.Add(profile);
+        // Saving changes stored settings, not the live output. An overwritten active
+        // profile must be applied again, including when only the name's casing changes.
+        return this with { Profiles = profiles,
+            Active = string.Equals(Active, profile.Name, StringComparison.OrdinalIgnoreCase) ? null : Active };
+    }
+}
 
 public sealed partial class MainWindow
 {
@@ -40,9 +51,7 @@ public sealed partial class MainWindow
             WebText(args, "eqSource").Trim(), WebText(args, "target").Trim(),
             outputProfile with { Volume = outputVolume, Dsp = settings with {
                 ImpulsePath = dsp.ImpulsePath, ImpulseBypassed = dsp.ImpulseBypassed } });
-        saved.Profiles.RemoveAll(item => item.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
-        saved.Profiles.Add(profile);
-        library.Put(ListeningProfilesKey, saved);
+        library.Put(ListeningProfilesKey, saved.WithSavedProfile(profile));
         return ReadListeningProfiles();
     }
 

@@ -2,6 +2,10 @@
 
 ## v1.0.13
 
+### Fixed
+
+- Saving over an active listening profile clears its active marker without changing playback, allowing the updated profile to be explicitly applied. Finish EQ comparison before saving.
+
 ### Added
 
 - Add named listening profiles for headphones, IEMs, DACs, and speakers. Profiles save the output route, volume, EQ, crossfeed, loudness settings, and FIR choice, with confirmation before applying and an undo action.
