@@ -18,11 +18,11 @@ public sealed partial class MainWindow
     private bool CanResumeSource => disconnectedTrackId is { } id && track is { SourceId: { } source, RelativePath: { } relative }
         && track.Key == id && mountedSources.TryGetValue(source, out var root) && File.Exists(Path.Combine(root, relative));
 
-    private Task ResumeSource()
+    private async Task ResumeSource()
     {
         if (!CanResumeSource)
             throw new IOException("The interrupted track is unavailable.");
-        return StartAsync(resumePosition, countPlay: false);
+        await StartAsync(resumePosition, countPlay: false);
     }
 
     private async void ReindexLibrary(object sender, RoutedEventArgs args)

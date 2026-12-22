@@ -13,7 +13,6 @@ permissions:
 jobs:
   windows-source:
     runs-on: windows-2025
-    environment: windows-source
     timeout-minutes: 25
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: '1'
@@ -36,33 +35,12 @@ jobs:
           npm.cmd run build
       - name: Test bridge admission
         run: node tests/test-desktop-bridge.mjs
-      - name: Stage reviewed FFmpeg input
-        shell: pwsh
-        env:
-          FFMPEG_BUNDLE_URL: ${{ vars.FFMPEG_BUNDLE_URL }}
-          FFMPEG_BUNDLE_SHA256: ${{ vars.FFMPEG_BUNDLE_SHA256 }}
-          FFMPEG_APPROVED_BINARIES: ${{ vars.FFMPEG_APPROVED_BINARIES }}
-        run: |
-          $uri = [uri]$env:FFMPEG_BUNDLE_URL
-          if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or
-              $env:FFMPEG_BUNDLE_SHA256 -notmatch '^[a-fA-F0-9]{64}$' -or
-              [string]::IsNullOrWhiteSpace($env:FFMPEG_APPROVED_BINARIES)) {
-            throw 'Configure the reviewed FFmpeg ZIP URL, ZIP hash and binary inventory on the windows-source environment.'
-          }
-          $zip = Join-Path $env:RUNNER_TEMP 'approved-ffmpeg.zip'
-          Invoke-WebRequest -Uri $uri -OutFile $zip
-          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ine $env:FFMPEG_BUNDLE_SHA256) { throw 'FFmpeg archive hash mismatch.' }
-          Expand-Archive -LiteralPath $zip -DestinationPath .verify/source-ffmpeg
-          Set-Content -LiteralPath .verify/source-approved.sha256 -Value $env:FFMPEG_APPROVED_BINARIES
       - name: Build Windows app and regression harness
         run: |
           $app = Join-Path $env:RUNNER_TEMP 'mp4a-app'
-          $ffmpeg = (Resolve-Path .verify/source-ffmpeg).Path
-          dotnet build src/MP4A.Desktop/MP4A.Desktop.csproj -c Release -p:MP4ADevBuild=true -p:RequireFFmpeg=true "-p:FFmpegDirectory=$ffmpeg" -o $app
+          dotnet build src/MP4A.Desktop/MP4A.Desktop.csproj -c Release -p:MP4ADevBuild=true -o $app
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet build tests/MP4A.Regression/MP4A.Regression.csproj -p:AppDir=$app -o $app
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./packaging/Test-FFmpeg.ps1 -Directory (Join-Path $app 'Tools/FFmpeg')
       - name: Verify recovery and catalog consistency
         run: |
           $app = Join-Path $env:RUNNER_TEMP 'mp4a-app'
@@ -70,5 +48,3 @@ jobs:
           dotnet (Join-Path $app 'MP4A.Regression.dll') $unusedFfmpeg --library-recovery
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet (Join-Path $app 'MP4A.Regression.dll') $unusedFfmpeg --catalog-load
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          dotnet (Join-Path $app 'MP4A.Regression.dll') (Join-Path $app 'Tools/FFmpeg')

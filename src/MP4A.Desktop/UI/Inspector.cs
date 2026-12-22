@@ -132,6 +132,7 @@ public sealed partial class MainWindow
             return;
         bool impulseChanged = dsp.ImpulsePath != settings.ImpulsePath;
         dsp = settings;
+        InvalidateListeningProfileActive();
         if (impulseChanged)
         {
             impulseDetails = null;

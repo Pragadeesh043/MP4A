@@ -54,9 +54,14 @@ try
     Check(!PlaybackRequestGuard.IsCurrent(6, 7, outgoingSession, activeSession) &&
         !PlaybackRequestGuard.IsCurrent(7, 7, outgoingSession, activeSession),
         "stale outgoing completion cannot advance a replacement");
-    Check(!PlaybackRequestGuard.PreserveIntent(false, true) &&
-        PlaybackRequestGuard.PreserveIntent(true, false),
-        "latest pause or resume intent survives replacement preparation");
+    Check(PlaybackRequestGuard.PreserveIntent(true, false) &&
+        !PlaybackRequestGuard.PreserveIntent(false, true) &&
+        !PlaybackRequestGuard.PreserveIntent(false, false) &&
+        PlaybackRequestGuard.PreserveIntent(true, true),
+        "ordinary start, paused seek, and pause or resume during preparation preserve latest intent");
+    Check(PlaybackRequestGuard.IsCurrent(8, 8, activeSession, activeSession) &&
+        !PlaybackRequestGuard.IsCurrent(7, 8, outgoingSession, activeSession),
+        "rapid replacement keeps only the newest session completion");
     ListeningProfileChecks.Run(root.FullName, first.Path, six.Path);
     Check(first.Channels == 2 && first.Bits == 16 && first.Rate == 48000, "WAV metadata");
     const string syntheticPrivateName = "SyntheticPrivateTrack.flac";
@@ -166,6 +171,15 @@ try
     await File.WriteAllTextAsync(remoteCue, "FILE \"https://example.invalid/track.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n");
     try { _ = await CueSheet.ReadAsync(remoteCue); throw new Exception("CUE network reference was accepted without consent."); }
     catch (IOException error) when (error.Message.Contains("explicit consent", StringComparison.Ordinal)) { }
+    foreach (string networkReference in new[] {
+        @"\\server\share\track.flac",
+        @"\\?\UNC\server\share\track.flac",
+        @"\Device\Mup\server\share\track.flac",
+        "file://server/share/track.flac" })
+    {
+        _ = CueSheet.NormalizeReference(networkReference, out bool network);
+        Check(network, "CUE network reference classification");
+    }
     Console.WriteLine("PASS CUE network references require explicit consent");
     var flac = await ConvertFixture(next, "flac", "track.flac");
     using (var decoder = new PcmDecoder(flac, 0, 48000, "s16le"))

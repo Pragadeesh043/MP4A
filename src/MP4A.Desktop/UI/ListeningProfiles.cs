@@ -93,6 +93,10 @@ public sealed partial class MainWindow
 
     private async Task SwitchListeningProfile(ListeningProfile selected, ListeningProfileState next)
     {
+        var oldDevice = outputDevice;
+        var oldOutput = outputProfile;
+        var oldDsp = dsp;
+        double oldVolume = outputVolume;
         var settings = selected.Output;
         if (settings.Dsp is null || settings.Volume is < 0 or > 100 || !Enum.IsDefined(settings.Route) ||
             !Enum.IsDefined(settings.VolumeMode) || !OutputRates.Contains(settings.TargetRate) ||
@@ -110,15 +114,40 @@ public sealed partial class MainWindow
             (string.IsNullOrEmpty(settings.AsioDriver) || !(await Task.Run(NAudio.Wave.AsioOut.GetDriverNames)).Contains(settings.AsioDriver)))
             throw new InvalidOperationException("The profile's ASIO driver is unavailable.");
         // Save the rollback state before changing playback or the preferred device.
-        library.Put("output:" + device.Id, settings);
-        library.Put("preferred-output", device.Id);
-        followDefault = false;
-        outputDevice = device;
-        outputProfile = settings;
-        dsp = settings.Dsp;
-        outputVolume = settings.Volume;
-        RefreshVolumeMode();
-        await RestartPlaybackAsync();
-        library.Put(ListeningProfilesKey, next);
+        try
+        {
+            followDefault = false;
+            outputDevice = device;
+            outputProfile = settings;
+            dsp = settings.Dsp;
+            outputVolume = settings.Volume;
+            RefreshVolumeMode();
+            if (!await RestartPlaybackAsync())
+                throw new IOException("MP4A could not open the selected profile output.");
+            library.Put("output:" + device.Id, settings);
+            library.Put("preferred-output", device.Id);
+            library.Put(ListeningProfilesKey, next);
+        }
+        catch (Exception error)
+        {
+            outputDevice = oldDevice;
+            outputProfile = oldOutput;
+            dsp = oldDsp;
+            outputVolume = oldVolume;
+            RefreshVolumeMode();
+            if (track is not null)
+            {
+                try { await RestartPlaybackAsync(); }
+                catch { }
+            }
+            throw new IOException("Listening profile was not applied because the output could not be opened.", error);
+        }
+    }
+
+    private void InvalidateListeningProfileActive()
+    {
+        var saved = SavedListeningProfiles();
+        if (saved.Active is not null)
+            library.Put(ListeningProfilesKey, saved with { Active = null });
     }
 }

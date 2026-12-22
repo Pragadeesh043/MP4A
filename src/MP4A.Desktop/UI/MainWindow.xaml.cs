@@ -245,18 +245,18 @@ public sealed partial class MainWindow : Window
         channel = 0;
     }
 
-    private Task RestartPlaybackAsync() => track is null ? Task.CompletedTask :
-        StartAsync(WebPosition(), playbackRequested);
+    private async Task<bool> RestartPlaybackAsync() => track is null ||
+        await StartAsync(WebPosition(), playbackRequested);
 
-    private Task SeekAsync(string key, double seconds)
+    private async Task SeekAsync(string key, double seconds)
     {
         if (playback is { } session)
             SyncTrack(session);
         if (track is not { } current || current.Key != key)
-            return Task.CompletedTask;
+            return;
         if (!double.IsFinite(seconds))
             throw new InvalidOperationException("The seek position is invalid.");
-        return StartAsync(Math.Clamp(seconds, 0, current.Duration), playbackRequested, countPlay: false);
+        await StartAsync(Math.Clamp(seconds, 0, current.Duration), playbackRequested, countPlay: false);
     }
 
     private Task PausePlaybackAsync()
@@ -393,10 +393,10 @@ public sealed partial class MainWindow : Window
         finally { importing = false; }
     }
 
-    private async Task StartAsync(double seconds, bool play = true, bool countPlay = true)
+    private async Task<bool> StartAsync(double seconds, bool play = true, bool countPlay = true)
     {
         if (resettingLibrary)
-            return;
+            return false;
         int request = ++generation;
         // Capture the latest user intent before preparation starts. Pause or resume
         // commands received while the replacement session is being prepared update
@@ -407,13 +407,13 @@ public sealed partial class MainWindow : Window
         if (track is not { } selected)
         {
             Stop();
-            return;
+            return false;
         }
         if (outputDevice is not { } device)
         {
             Stop();
             status = "Select a Windows audio output.";
-            return;
+            return false;
         }
         using var preparation = new CancellationTokenSource();
         preparingPlayback = preparation;
@@ -440,16 +440,17 @@ public sealed partial class MainWindow : Window
             if (request != generation || !ready)
             {
                 await Task.Run(session.Dispose);
-                return;
+                return false;
             }
+            bool capturedIntent = playbackRequested;
             Stop();
-            playbackRequested = PlaybackRequestGuard.PreserveIntent(playbackRequested, play);
+            playbackRequested = PlaybackRequestGuard.PreserveIntent(capturedIntent, playbackRequested);
             try { await pcmLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token); }
             catch { await Task.Run(session.Dispose); throw; }
             if (request != generation || !ready)
             {
                 await Task.Run(session.Dispose);
-                return;
+                return false;
             }
             session.Stopped += (_, args) => DispatcherQueue.TryEnqueue(() =>
             {
@@ -489,7 +490,7 @@ public sealed partial class MainWindow : Window
                 {
                     await opening.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
                     if (request != generation || !ready)
-                        return;
+                        return false;
                     playback = session;
                 }
                 finally
@@ -512,24 +513,26 @@ public sealed partial class MainWindow : Window
                 status = session.IsCavernLive ? "Buffering Cavern audio…" : "Buffering audio…";
                 await session.WaitUntilBufferedAsync(preparation.Token);
                 if (request != generation || !ready)
-                    return;
+                    return false;
                 status = session.CavernFallback ?? "";
                 if (!playbackRequested)
-                    return;
+                    return false;
                 await session.ResumeAsync().WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
                 if (request != generation || !ready || !ReferenceEquals(playback, session) || !playbackRequested)
-                    return;
+                    return false;
                 RememberPlayed(selected.Key);
                 if (countPlay && seconds == 0)
                     CountPlay(selected);
             }
+            return true;
         }
         catch (Exception error)
         {
             if (request != generation || !ready)
-                return;
+                return false;
             Stop();
             ShowPlaybackError(selected, error);
+            return false;
         }
         finally
         {

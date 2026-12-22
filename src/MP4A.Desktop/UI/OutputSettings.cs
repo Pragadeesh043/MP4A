@@ -60,6 +60,7 @@ public sealed partial class MainWindow
                 outputProfile = outputProfile with { PauseFadeMilliseconds = 400 };
             dsp = outputProfile.Dsp is { Parametric: not null, Graphic.Length: 10 } preset ? preset : DspSettings.Flat();
             outputVolume = outputProfile.Volume;
+            InvalidateListeningProfileActive();
         }
         RefreshVolumeMode();
     }
@@ -199,6 +200,7 @@ public sealed partial class MainWindow
         library.Put("output:" + device.Id, updated);
         outputProfile = updated;
         RefreshVolumeMode();
+        InvalidateListeningProfileActive();
         await RestartPlaybackAsync();
     }
 }

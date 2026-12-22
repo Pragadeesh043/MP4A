@@ -30,14 +30,14 @@ internal static partial class CueSheet
                     if (!match.Success)
                         throw new IOException("Invalid FILE entry in CUE sheet.");
                     string reference = match.Groups[1].Value.Trim('"');
-                    if (Uri.TryCreate(reference, UriKind.Absolute, out var uri) &&
-                        uri.Scheme is "http" or "https" or "ftp")
+                    string localReference = NormalizeReference(reference, out bool network);
+                    if (network)
                     {
                         if (!allowNetworkReferences)
                             throw new IOException("CUE network references require explicit consent.");
                         throw new IOException("CUE network references are not supported by the local media pipeline.");
                     }
-                    audioFile = Path.GetFullPath(Path.Combine(directory, reference));
+                    audioFile = Path.GetFullPath(Path.Combine(directory, localReference));
                     if (!File.Exists(audioFile) || !Media.Extensions.Contains(Path.GetExtension(audioFile), StringComparer.OrdinalIgnoreCase))
                         throw new IOException($"CUE audio file unavailable: {audioFile}");
                     break;
@@ -92,6 +92,35 @@ internal static partial class CueSheet
         if (tracks.Count == 0)
             throw new IOException("No indexed audio tracks were found in the CUE sheet.");
         return tracks.ToArray();
+    }
+
+    internal static string NormalizeReference(string reference, out bool network)
+    {
+        network = false;
+        if (Uri.TryCreate(reference, UriKind.Absolute, out var uri))
+        {
+            if (uri.Scheme is "http" or "https" or "ftp")
+            {
+                network = true;
+                return reference;
+            }
+            if (uri.IsFile)
+                reference = uri.LocalPath;
+        }
+        string normalized = reference.Replace('/', Path.DirectorySeparatorChar);
+        if (normalized.StartsWith(@"\\?\UNC\", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith(@"\\", StringComparison.Ordinal) ||
+            normalized.StartsWith(@"\Device\Mup\", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith(@"\Device\LanmanRedirector\", StringComparison.OrdinalIgnoreCase))
+        {
+            network = true;
+            return normalized;
+        }
+        if (Path.IsPathRooted(normalized) && normalized.Length >= 3 && normalized[1] == ':' &&
+            DriveInfo.GetDrives().FirstOrDefault(drive =>
+                string.Equals(drive.Name, normalized[..3], StringComparison.OrdinalIgnoreCase)) is { DriveType: DriveType.Network })
+            network = true;
+        return normalized;
     }
 
     [GeneratedRegex("^(\"[^\"]+\"|.+?)\\s+\\w+$")]
