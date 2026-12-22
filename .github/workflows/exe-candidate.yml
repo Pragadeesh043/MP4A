@@ -1,0 +1,126 @@
+name: Windows EXE candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [developement]
+    paths:
+      - '.github/workflows/exe-candidate.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-2022
+    environment: store-candidate
+    timeout-minutes: 40
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9
+        with:
+          dotnet-version: '10.0.404'
+      - name: Locate NSIS
+        shell: pwsh
+        run: |
+          if (!(Get-Command makensis.exe -ErrorAction SilentlyContinue)) {
+            $nsis = Join-Path ${env:ProgramFiles(x86)} 'NSIS'
+            if (!(Test-Path (Join-Path $nsis 'makensis.exe'))) { throw 'NSIS is unavailable.' }
+            Add-Content -LiteralPath $env:GITHUB_PATH -Value $nsis
+          }
+      - name: Stage reviewed FFmpeg input
+        shell: pwsh
+        env:
+          FFMPEG_BUNDLE_URL: ${{ vars.FFMPEG_BUNDLE_URL }}
+          FFMPEG_BUNDLE_SHA256: ${{ vars.FFMPEG_BUNDLE_SHA256 }}
+          FFMPEG_APPROVED_BINARIES: ${{ vars.FFMPEG_APPROVED_BINARIES }}
+        run: |
+          $uri = [uri]$env:FFMPEG_BUNDLE_URL
+          if (!$uri.IsAbsoluteUri -or $uri.Scheme -ne 'https' -or
+              $env:FFMPEG_BUNDLE_SHA256 -notmatch '^[a-fA-F0-9]{64}$' -or
+              [string]::IsNullOrWhiteSpace($env:FFMPEG_APPROVED_BINARIES)) {
+            throw 'Configure the reviewed FFmpeg ZIP URL, ZIP hash and binary inventory on the store-candidate environment.'
+          }
+          $zip = Join-Path $env:RUNNER_TEMP 'approved-ffmpeg.zip'
+          Invoke-WebRequest -Uri $uri -OutFile $zip
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ine $env:FFMPEG_BUNDLE_SHA256) {
+            throw 'FFmpeg archive hash mismatch.'
+          }
+          Expand-Archive -LiteralPath $zip -DestinationPath .verify/exe-ffmpeg
+          $approved = @{}
+          foreach ($line in ($env:FFMPEG_APPROVED_BINARIES -split '\r?\n')) {
+            if ($line -match '^\s*$') { continue }
+            if ($line -notmatch '^([a-fA-F0-9]{64})\s+\*?([a-zA-Z0-9_.-]+)$' -or $approved.ContainsKey($Matches[2])) {
+              throw 'Invalid FFmpeg checksum inventory.'
+            }
+            $approved[$Matches[2]] = $Matches[1]
+          }
+          $files = @(Get-ChildItem -LiteralPath .verify/exe-ffmpeg -File | Where-Object { $_.Name -in 'ffmpeg.exe', 'ffprobe.exe' -or $_.Extension -eq '.dll' })
+          if ('ffmpeg.exe' -notin $files.Name -or 'ffprobe.exe' -notin $files.Name -or $files.Count -ne $approved.Count) {
+            throw 'FFmpeg binaries must exactly match approved inventory.'
+          }
+          foreach ($file in $files) {
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $approved[$file.Name]) {
+              throw "Unapproved FFmpeg binary or checksum mismatch: $($file.Name)"
+            }
+          }
+          Set-Content -LiteralPath .verify/exe-approved.sha256 -Value $env:FFMPEG_APPROVED_BINARIES
+          ./packaging/Test-FFmpeg.ps1 -Directory .verify/exe-ffmpeg
+      - name: Run bridge and decoded audio regression checks
+        shell: pwsh
+        run: |
+          $env:MP4ADevBuild = 'true'
+          ./build.ps1 -OutputDirectory artifacts/Exe-Regression -FFmpegDirectory .verify/exe-ffmpeg
+          node tests/test-desktop-bridge.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Bridge test failed.' }
+          ./tests/Test-Playback.ps1 -AppDirectory artifacts/Exe-Regression
+          Remove-Item Env:MP4ADevBuild
+      - name: Build EXE candidate
+        shell: pwsh
+        run: |
+          ./build.ps1 -Installer -OutputDirectory artifacts/Exe-Candidate -FFmpegDirectory .verify/exe-ffmpeg
+          $setup = Get-Item artifacts/Exe-Candidate/MP4A-Setup-x64.exe
+          $hash = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  MP4A-Setup-x64.exe" | Set-Content -LiteralPath artifacts/Exe-Candidate/SHA256SUMS.txt -Encoding ascii
+          (Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status.ToString() | Set-Content artifacts/Exe-Candidate/signature-status.txt
+          git rev-parse HEAD | Set-Content artifacts/Exe-Candidate/source-commit.txt
+      - name: Verify installed payload on disposable runner
+        shell: pwsh
+        run: |
+          $setup = (Resolve-Path artifacts/Exe-Candidate/MP4A-Setup-x64.exe).Path
+          $install = Join-Path $env:RUNNER_TEMP 'MP4A-Candidate'
+          $process = Start-Process -FilePath $setup -ArgumentList "/S /D=$install" -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Installer exit: $($process.ExitCode)" }
+          $exe = Join-Path $install 'MP4A.exe'
+          if (!(Test-Path -LiteralPath $exe)) { throw 'Installed executable missing.' }
+          $version = [Diagnostics.FileVersionInfo]::GetVersionInfo($exe).FileVersion
+          $project = [xml](Get-Content -LiteralPath src/MP4A.Desktop/MP4A.Desktop.csproj -Raw)
+          $expected = @($project.Project.PropertyGroup.Version | Where-Object { $_ })[0]
+          if (!$expected -or ($version -ne $expected -and $version -ne "$expected.0")) { throw "Unexpected installed version: $version" }
+          $approved = @{}
+          foreach ($line in Get-Content -LiteralPath .verify/exe-approved.sha256) {
+            if ($line -match '^([a-fA-F0-9]{64})\s+\*?([a-zA-Z0-9_.-]+)$') { $approved[$Matches[2]] = $Matches[1] }
+          }
+          $tools = Join-Path $install 'Tools/FFmpeg'
+          $files = @(Get-ChildItem -LiteralPath $tools -File | Where-Object { $_.Name -in 'ffmpeg.exe', 'ffprobe.exe' -or $_.Extension -eq '.dll' })
+          if ($files.Count -ne $approved.Count) { throw 'Installed FFmpeg inventory mismatch.' }
+          foreach ($file in $files) {
+            if ((Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ine $approved[$file.Name]) { throw 'Installed FFmpeg checksum mismatch.' }
+          }
+          ./packaging/Test-FFmpeg.ps1 -Directory $tools
+          $uninstall = Join-Path $install 'Uninstall.exe'
+          $process = Start-Process -FilePath $uninstall -ArgumentList "/S _?=$install" -Wait -PassThru
+          if ($process.ExitCode -ne 0 -or (Test-Path -LiteralPath $exe)) { throw 'Silent uninstall failed.' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mp4a-exe-candidate
+          if-no-files-found: error
+          path: artifacts/Exe-Candidate/
