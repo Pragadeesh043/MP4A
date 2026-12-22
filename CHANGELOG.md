@@ -1,5 +1,12 @@
 # Changelog
 
+## v1.0.14
+
+- Finish AutoEQ safety with bounded imports, modeled response preview, conservative headroom guidance, peak-protection recommendation, and explicit confirmation before applying.
+- Keep deterministic FLAC and E-AC-3 regression fixtures separate from the reduced production FFmpeg bundle; production FFmpeg is used only for probing and decoding.
+- Preserve playback intent during replacement-track handoff and keep listening-profile activation recoverable after failed output changes.
+- Reject network-backed CUE references before filesystem or decoder access and keep source CI independent from release-bundle configuration.
+
 ## Unreleased
 
 - Preserve the latest pause or resume command while a replacement track is being prepared, and ignore completion callbacks from an outgoing session after a newer selection has started.
