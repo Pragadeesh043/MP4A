@@ -47,6 +47,16 @@ try
     var first = await Fixture("first.wav", 257, 2, 8192);
     var next = await Fixture("next.wav", 8192, 2, 8192);
     var six = await Fixture("six.wav", 1024, 6, 31000);
+    var activeSession = new object();
+    var outgoingSession = new object();
+    Check(PlaybackRequestGuard.IsCurrent(7, 7, activeSession, activeSession),
+        "current replacement request is accepted");
+    Check(!PlaybackRequestGuard.IsCurrent(6, 7, outgoingSession, activeSession) &&
+        !PlaybackRequestGuard.IsCurrent(7, 7, outgoingSession, activeSession),
+        "stale outgoing completion cannot advance a replacement");
+    Check(!PlaybackRequestGuard.PreserveIntent(false, true) &&
+        PlaybackRequestGuard.PreserveIntent(true, false),
+        "latest pause or resume intent survives replacement preparation");
     ListeningProfileChecks.Run(root.FullName, first.Path, six.Path);
     Check(first.Channels == 2 && first.Bits == 16 && first.Rate == 48000, "WAV metadata");
     const string syntheticPrivateName = "SyntheticPrivateTrack.flac";
@@ -152,6 +162,11 @@ try
     await File.WriteAllTextAsync(cue, "FILE \"next.wav\" WAVE\nTRACK 01 AUDIO\nTITLE \"Test\"\nINDEX 01 00:00:00\n",
         System.Text.Encoding.Unicode);
     Check((await CueSheet.ReadAsync(cue)).Single().Title == "Test", "UTF-16 CUE with BOM");
+    string remoteCue = Path.Combine(root.FullName, "remote.cue");
+    await File.WriteAllTextAsync(remoteCue, "FILE \"https://example.invalid/track.flac\" WAVE\nTRACK 01 AUDIO\nINDEX 01 00:00:00\n");
+    try { _ = await CueSheet.ReadAsync(remoteCue); throw new Exception("CUE network reference was accepted without consent."); }
+    catch (IOException error) when (error.Message.Contains("explicit consent", StringComparison.Ordinal)) { }
+    Console.WriteLine("PASS CUE network references require explicit consent");
     var flac = await ConvertFixture(next, "flac", "track.flac");
     using (var decoder = new PcmDecoder(flac, 0, 48000, "s16le"))
     {

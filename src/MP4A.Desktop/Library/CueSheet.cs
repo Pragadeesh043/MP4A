@@ -6,7 +6,8 @@ internal static partial class CueSheet
 {
     private sealed record Entry(string File, int Number, string Title, string Artist, double Start);
 
-    public static async Task<Track[]> ReadAsync(string path, CancellationToken cancellation = default)
+    public static async Task<Track[]> ReadAsync(string path, CancellationToken cancellation = default,
+        bool allowNetworkReferences = false)
     {
         string directory = Path.GetDirectoryName(path)!;
         var entries = new List<Entry>();
@@ -28,7 +29,15 @@ internal static partial class CueSheet
                     var match = Filename().Match(data);
                     if (!match.Success)
                         throw new IOException("Invalid FILE entry in CUE sheet.");
-                    audioFile = Path.GetFullPath(Path.Combine(directory, match.Groups[1].Value.Trim('"')));
+                    string reference = match.Groups[1].Value.Trim('"');
+                    if (Uri.TryCreate(reference, UriKind.Absolute, out var uri) &&
+                        uri.Scheme is "http" or "https" or "ftp")
+                    {
+                        if (!allowNetworkReferences)
+                            throw new IOException("CUE network references require explicit consent.");
+                        throw new IOException("CUE network references are not supported by the local media pipeline.");
+                    }
+                    audioFile = Path.GetFullPath(Path.Combine(directory, reference));
                     if (!File.Exists(audioFile) || !Media.Extensions.Contains(Path.GetExtension(audioFile), StringComparer.OrdinalIgnoreCase))
                         throw new IOException($"CUE audio file unavailable: {audioFile}");
                     break;

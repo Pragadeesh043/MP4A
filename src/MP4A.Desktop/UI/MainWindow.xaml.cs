@@ -398,6 +398,10 @@ public sealed partial class MainWindow : Window
         if (resettingLibrary)
             return;
         int request = ++generation;
+        // Capture the latest user intent before preparation starts. Pause or resume
+        // commands received while the replacement session is being prepared update
+        // this value and must survive the handoff below.
+        playbackRequested = play;
         preparingPlayback?.Cancel();
         resumePosition = seconds;
         if (track is not { } selected)
@@ -439,7 +443,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
             Stop();
-            playbackRequested = play;
+            playbackRequested = PlaybackRequestGuard.PreserveIntent(playbackRequested, play);
             try { await pcmLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token); }
             catch { await Task.Run(session.Dispose); throw; }
             if (request != generation || !ready)
@@ -449,7 +453,7 @@ public sealed partial class MainWindow : Window
             }
             session.Stopped += (_, args) => DispatcherQueue.TryEnqueue(() =>
             {
-                if (!ReferenceEquals(session, playback))
+                if (!PlaybackRequestGuard.IsCurrent(request, generation, session, playback))
                     return;
                 SyncTrack(session);
                 if (session.CurrentTrack.SourceId is { } sourceId && !File.Exists(session.CurrentTrack.Path))

@@ -8,6 +8,11 @@ internal static class ListeningProfileChecks
         var imported = AutoEq.Read("Preamp: -6 dB\nFilter 1: ON PK Fc 1000 Hz Gain 6 dB Q 1\n");
         if (imported.Parametric.Length != 1 || imported.Preamp != -6)
             throw new Exception("AutoEq parsing changed.");
+        try { _ = AutoEq.Read("Preamp: 0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 25 dB Q 1\n"); throw new Exception("AutoEQ accepted an excessive gain."); }
+        catch (IOException) { }
+        try { _ = AutoEq.Read("Preamp: -25 dB\nFilter 1: ON PK Fc 1000 Hz Gain 0 dB Q 1\n"); throw new Exception("AutoEQ accepted excessive preamp."); }
+        catch (IOException) { }
+        Console.WriteLine("PASS AutoEQ rejects unsafe gain and preamp values");
         var filter = imported.Filters(rate)[0];
         double expectedDb = imported.Preamp + filter.Response(1000, rate);
         var engine = new StereoDsp(rate);
@@ -61,6 +66,12 @@ internal static class ListeningProfileChecks
         if (reloaded?.Profiles.Single().Output.Route != Route.Exclusive ||
             reloaded.Profiles[0].Output.Dsp?.Parametric.Length != 1)
             throw new Exception("Listening profile did not persist its route and EQ.");
+        var live = saved.Profiles[0].Output;
+        if (!ListeningProfileStateLogic.MatchesLive(saved.Profiles[0], "missing-device", live) ||
+            ListeningProfileStateLogic.MatchesLive(saved.Profiles[0], "other-device", live) ||
+            ListeningProfileStateLogic.MatchesLive(saved.Profiles[0], "missing-device", live with { Volume = 42 }))
+            throw new Exception("Listening profile active-state matching changed.");
+        Console.WriteLine("PASS listening profile active state follows live route and settings");
         using (var db = SoundroomSqlite.Open($"Data Source={Path.Combine(profilePath, "library.db")}"))
         using (var command = db.CreateCommand())
         {

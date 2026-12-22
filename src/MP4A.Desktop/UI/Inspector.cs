@@ -60,6 +60,7 @@ public sealed partial class MainWindow
                 if (await PickFile(".txt") is { } eq)
                 {
                     var imported = AutoEq.Read(await File.ReadAllTextAsync(eq.Path));
+                    AutoEq.ValidateImported(imported);
                     await ApplyDsp(imported);
                     status = $"Imported {imported.Parametric.Length} EQ bands from {eq.Name}.";
                 }

@@ -26,7 +26,18 @@ internal static partial class AutoEq
         }
         if (bands.Count is < 1 or > 64)
             throw new IOException("The preset must contain 1–64 supported parametric filters.");
-        return DspSettings.Flat() with { Preamp = preamp.Success ? Parse(preamp.Groups[1]) : 0, Parametric = bands.ToArray() };
+        var settings = DspSettings.Flat() with { Preamp = preamp.Success ? Parse(preamp.Groups[1]) : 0, Parametric = bands.ToArray() };
+        ValidateImported(settings);
+        return settings;
+    }
+
+    internal static void ValidateImported(DspSettings settings)
+    {
+        if (!double.IsFinite(settings.Preamp) || settings.Preamp is < -24 or > 6 ||
+            settings.Parametric.Any(band => band is null || !double.IsFinite(band.Gain) || band.Gain is < -30 or > 24 ||
+                !double.IsFinite(band.Frequency) || band.Frequency is < 20 or > 22000 ||
+                !double.IsFinite(band.Q) || band.Q is < .05 or > 30))
+            throw new IOException("The AutoEQ preset contains an invalid gain or filter value.");
     }
 
     private static double Parse(Group group) => double.Parse(group.Value, CultureInfo.InvariantCulture);

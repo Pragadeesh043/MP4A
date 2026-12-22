@@ -19,7 +19,17 @@ public sealed partial class MainWindow
     private object ReadListeningProfiles()
     {
         var saved = SavedListeningProfiles();
-        return new { saved.Profiles, saved.Active, CanUndo = saved.Previous is not null,
+        var live = outputProfile with { Volume = outputVolume, Dsp = dsp };
+        string? active = saved.Active;
+        var activeProfile = active is null ? null : saved.Profiles.FirstOrDefault(item => item.Name == active);
+        if (active is not null && (activeProfile is null ||
+            !ListeningProfileStateLogic.MatchesLive(activeProfile, outputDevice?.Id, live)))
+        {
+            active = null;
+            if (saved.Active is not null)
+                library.Put(ListeningProfilesKey, saved with { Active = null });
+        }
+        return new { saved.Profiles, Active = active, CanUndo = saved.Previous is not null,
             DeviceId = outputDevice?.Id, Current = outputProfile with { Volume = outputVolume, Dsp = dsp },
             Devices = outputDevices.Select(device => new { device.Id, device.Name }).ToArray(),
             Processed = playback?.IsProcessed ?? SelectedRoute is Route.Binaural or Route.Downmix or Route.ExclusiveDsp or Route.AsioPcm };
@@ -91,7 +101,6 @@ public sealed partial class MainWindow
             (string.IsNullOrEmpty(settings.AsioDriver) || !(await Task.Run(NAudio.Wave.AsioOut.GetDriverNames)).Contains(settings.AsioDriver)))
             throw new InvalidOperationException("The profile's ASIO driver is unavailable.");
         // Save the rollback state before changing playback or the preferred device.
-        library.Put(ListeningProfilesKey, next);
         library.Put("output:" + device.Id, settings);
         library.Put("preferred-output", device.Id);
         followDefault = false;
@@ -101,5 +110,6 @@ public sealed partial class MainWindow
         outputVolume = settings.Volume;
         RefreshVolumeMode();
         await RestartPlaybackAsync();
+        library.Put(ListeningProfilesKey, next);
     }
 }
