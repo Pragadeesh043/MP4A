@@ -362,6 +362,26 @@ internal sealed partial class Library
         return tracks;
     }
 
+    public List<Track> MetadataPeers(string folder, string excludedKey)
+    {
+        using var db = Open();
+        using var command = db.CreateCommand();
+        command.CommandText = """
+            SELECT t.data FROM track_catalog c JOIN tracks t ON t.path = c.key
+            WHERE c.folder = $folder AND c.missing = 0 AND c.key <> $excluded
+            """;
+        command.Parameters.AddWithValue("$folder", folder);
+        command.Parameters.AddWithValue("$excluded", excludedKey);
+        using var reader = command.ExecuteReader();
+        var peers = new List<Track>();
+        while (reader.Read())
+            if (ReadRecord<Track>(reader.GetString(0), "track") is { Tags: not null, Path.Length: > 0 } track &&
+                !track.Missing && track.Key != excludedKey &&
+                track.Folder.Equals(folder, StringComparison.OrdinalIgnoreCase))
+                peers.Add(track);
+        return peers;
+    }
+
     public void Save(Track track) => SaveBatch([track]);
 
     public void SaveBatch(IReadOnlyList<Track> tracks)

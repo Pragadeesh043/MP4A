@@ -5,6 +5,25 @@ Environment.SetEnvironmentVariable("MP4A_DATA_DIRECTORY", root.FullName);
 Media.FFmpegFolder = Path.GetFullPath(args[0]);
 try
 {
+    if (args.Contains("--measure-analysis"))
+    {
+        var fixture = await Fixture("analysis.wav", 48000 * 12, 2, 8192);
+        var endpoint = new OutputDevice("", "Fixture", 48000, 2);
+        foreach (bool enabled in new[] { false, true, true, false })
+        {
+            using var playback = new Playback(fixture, endpoint, Route.Downmix, 0, DspSettings.Flat(), 1);
+            playback.SetAnalysisEnabled(enabled);
+            byte[] output = new byte[512 * playback.WaveFormat.BlockAlign];
+            long allocated = GC.GetAllocatedBytesForCurrentThread();
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            int blocks = 0;
+            while (playback.Read(output, 0, output.Length) > 0)
+                blocks++;
+            double milliseconds = System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            Console.WriteLine($"analysis={enabled} blocks={blocks} elapsed_ms={milliseconds:F2} thread_alloc_bytes={GC.GetAllocatedBytesForCurrentThread() - allocated}");
+        }
+        return;
+    }
     if (args.Contains("--measure-dsp-devices"))
     {
         await ResamplerMeasurements.RunDspDevices(root.FullName);
@@ -248,6 +267,7 @@ try
 }
 finally
 {
+    Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
     // A WebView child can hold its profile lock briefly after the desktop process exits.
     int retries = args.Contains("--desktop-recovery") ? 20 : 0;
     while (true)

@@ -25,9 +25,7 @@ public sealed partial class MainWindow
     private async Task<object> ReadMetadataPeers(string id)
     {
         var selected = await FindWebTrackAsync(id);
-        return await Task.Run(() => library.Tracks()
-            .Where(item => !item.Missing && item.Key != selected.Key &&
-                item.Folder.Equals(selected.Folder, StringComparison.OrdinalIgnoreCase))
+        return await Task.Run(() => library.MetadataPeers(selected.Folder, selected.Key)
             .OrderBy(item => item.Title, StringComparer.CurrentCultureIgnoreCase)
             .Select(item => new { Id = item.Key, item.Title, item.Album }).ToArray(), libraryLifetime.Token);
     }
