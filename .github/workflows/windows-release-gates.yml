@@ -48,3 +48,5 @@ jobs:
           dotnet (Join-Path $app 'MP4A.Regression.dll') $unusedFfmpeg --library-recovery
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           dotnet (Join-Path $app 'MP4A.Regression.dll') $unusedFfmpeg --catalog-load
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet (Join-Path $app 'MP4A.Regression.dll') $unusedFfmpeg --dsp-saved-deletion

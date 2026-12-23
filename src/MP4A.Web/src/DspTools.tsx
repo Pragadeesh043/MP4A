@@ -54,6 +54,7 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
   const [draft, setDraft] = useState(initial.settings)
   const [name, setName] = useState('')
   const [preset, setPreset] = useState('')
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [preview, setPreview] = useState<{ draft: Dsp; response: DspView }>()
@@ -84,7 +85,22 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
     update('parametric', draft.parametric.map((band, i) => i === index ? { ...band, ...change } : band))
   }
 
+  async function removePreset() {
+    if (!pendingDelete || busy) return
+    setBusy(true); setMessage('')
+    try {
+      const result = await player.send('editDsp', { action: 'delete', name: pendingDelete, confirmed: true })
+      setView(result)
+      // Deletion only updates the saved list; do not apply or discard an unsaved draft.
+      setPreset('')
+      setPendingDelete(null)
+      setMessage('DSP preset deleted. Current DSP settings unchanged.')
+    } catch (error) { setMessage(error instanceof Error ? error.message : 'Could not delete preset.') }
+    finally { setBusy(false) }
+  }
+
   function run(action: DspAction) {
+    setPendingDelete(null)
     setBusy(true)
     setMessage('')
     void (async () => {
@@ -206,7 +222,7 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
           : 'FIR is enabled. Check output peaks and clipping in Live Signal before raising the preamp.'}</p>}
       </section>
       <div className="tool-fields">
-        <label>DSP preset<select value={preset} onChange={event => setPreset(event.target.value)}>
+        <label>DSP preset<select value={preset} onChange={event => { setPreset(event.target.value); setPendingDelete(null) }}>
           <option value="">Choose a preset</option>{view.presets.map(title => <option key={title}>{title}</option>)}
         </select></label>
         <label>Save preset as<input value={name} maxLength={100} onChange={event => setName(event.target.value)} /></label>
@@ -214,10 +230,19 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
       <div className="tool-actions">
         <button type="submit" className="primary-action" disabled={!modified}>Apply DSP</button>
         <button type="button" className="load-more" disabled={!preset} onClick={() => run('load')}>Load preset</button>
+        <button type="button" className="load-more dsp-delete" disabled={!preset} onClick={() => setPendingDelete(preset)}>Delete preset</button>
         <button type="button" className="load-more" disabled={!name.trim()} onClick={() => run('save')}>Save preset</button>
         <button type="button" className="load-more" onClick={() => run('reset')}>Reset</button>
         <span role="status">{busy ? 'Updating DSP…' : message}</span>
       </div>
+      {pendingDelete && <div className="listening-confirm" role="group" aria-label="Confirm DSP preset deletion">
+        <strong>Delete {pendingDelete}?</strong>
+        <p>This removes the saved preset. Current DSP and any unsaved edits stay unchanged.</p>
+        <div className="tool-actions">
+          <button type="button" className="load-more dsp-delete" onClick={() => void removePreset()}>Confirm delete</button>
+          <button type="button" className="load-more" onClick={() => setPendingDelete(null)}>Cancel</button>
+        </div>
+      </div>}
     </fieldset>
   </form>
 }

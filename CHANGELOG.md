@@ -9,6 +9,8 @@
 
 ## Unreleased
 
+- Add confirmed deletion for saved listening profiles and custom DSP presets, preserving live audio and other saved settings. Remove old experimental custom presets through Manual DSP without resetting the library.
+
 - Preserve the latest pause or resume command while a replacement track is being prepared, and ignore completion callbacks from an outgoing session after a newer selection has started.
 - Block network-backed CUE `FILE` references unless an explicit consent flag is supplied; automatic imports and scans remain offline-safe.
 - Keep listening-profile Active state tied to the live device, route, volume, and DSP settings, and persist it only after a successful profile switch.

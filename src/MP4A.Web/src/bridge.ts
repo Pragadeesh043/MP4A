@@ -114,6 +114,7 @@ export type Commands = {
   editDsp: { args: { action: DspAction; name?: string; settings?: Dsp; confirmed?: boolean }; result: DspView }
   listeningProfiles: { args: Record<string, never>; result: ListeningProfilesView }
   saveListeningProfile: { args: { name: string; headphone: string; eqSource: string; target: string; dsp: Dsp }; result: ListeningProfilesView }
+  deleteListeningProfile: { args: { name: string; confirmed: boolean }; result: ListeningProfilesView }
   applyListeningProfile: { args: { name: string; confirmed: boolean }; result: ListeningProfilesView }
   undoListeningProfile: { args: Record<string, never>; result: ListeningProfilesView }
   listenSignal: { args: { enabled: boolean }; result: LiveSignal | null }

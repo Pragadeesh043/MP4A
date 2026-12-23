@@ -2,6 +2,51 @@ using Soundroom;
 
 internal static class ListeningProfileChecks
 {
+    public static void RunDeletion(string root)
+    {
+        string folder = Path.Combine(root, "saved-dsp-deletion");
+        var library = new Library(folder, "fixture-v1");
+        if (library.Presets().Count != 0)
+            throw new Exception("A clean database must not seed custom DSP presets.");
+        var live = DspSettings.Flat() with { Width = 101 };
+        var first = new ListeningProfile("Active", "missing-device", null, null, "Manual",
+            new OutputProfile(Route.Exclusive, Dsp: live));
+        var other = first with { Name = "Other" };
+        var rollback = first with { Name = "Previous", Output = first.Output with { Volume = 42 } };
+        var state = new ListeningProfileState([first, other], rollback, first.Name);
+        var withoutOther = state.WithoutSavedProfile("other");
+        if (withoutOther.Profiles.Single() != first || withoutOther.Active != first.Name || withoutOther.Previous != rollback)
+            throw new Exception("Deleting an unrelated profile changed Active or rollback.");
+        var removed = state.WithoutSavedProfile("active");
+        if (removed.Active is not null || removed.Profiles.Single() != other || removed.Previous != rollback ||
+            state.Profiles.Count != 2 || first.Output.Dsp != live)
+            throw new Exception("Deleting an active saved profile must preserve live settings and rollback.");
+        try
+        {
+            _ = state.WithoutSavedProfile("Missing");
+            throw new Exception("An unknown profile deletion was accepted.");
+        }
+        catch (InvalidOperationException) { }
+        library.Put("listening-profiles-v1", removed);
+        library.SavePreset("WIDE", live);
+        library.SavePreset("Other's EQ", DspSettings.Flat());
+        if (!library.DeletePreset("wide") || library.DeletePreset("WIDE") || library.DeletePreset("Missing"))
+            throw new Exception("Custom DSP preset deletion must be case-insensitive and report missing names.");
+        var reopened = new Library(folder, "fixture-v2");
+        var saved = reopened.Get<ListeningProfileState>("listening-profiles-v1");
+        if (saved is null || saved.Active is not null || saved.Profiles.Single().Name != other.Name ||
+            saved.Previous?.Output.Volume != rollback.Output.Volume ||
+            reopened.Presets().Count != 1 || !reopened.Presets().ContainsKey("Other's EQ"))
+            throw new Exception("Deletion or unrelated data did not persist after upgrade.");
+        if (!reopened.DeletePreset("Other's EQ") || reopened.Presets().Count != 0)
+            throw new Exception("Deleting a quoted preset name failed.");
+        // The user can deliberately create a new preset with this name again.
+        reopened.SavePreset("WIDE", live);
+        if (!reopened.Presets().ContainsKey("WIDE"))
+            throw new Exception("Preset deletion should never prohibit future user-created names.");
+        Console.WriteLine("PASS saved DSP and listening profile deletion, clean defaults, and persistence");
+    }
+
     public static void Run(string root, string validFir, string invalidChannels)
     {
         const int rate = 48000;

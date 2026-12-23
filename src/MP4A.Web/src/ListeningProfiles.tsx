@@ -22,6 +22,7 @@ export function ListeningProfiles({ player }: { player: Player }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [pendingApply, setPendingApply] = useState<string | null>(null)
+  const [pendingDelete, setPendingDelete] = useState<string | null>(null)
   const [comparison, setComparison] = useState<'before' | 'after'>('after')
   const comparisonRestore = useRef<Dsp | null>(null)
   useEffect(() => () => {
@@ -84,6 +85,16 @@ export function ListeningProfiles({ player }: { player: Player }) {
     } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Could not apply profile.') }
     finally { setBusy(false) }
   }
+  async function remove(profileName: string) {
+    if (busy || comparison === 'before') return
+    setBusy(true); setMessage('')
+    try {
+      setView(await player.bridge.request('deleteListeningProfile', { name: profileName, confirmed: true }))
+      setPendingDelete(null); setPendingApply(null)
+      setMessage('Profile deleted. Current output and DSP unchanged.')
+    } catch (reason) { setMessage(reason instanceof Error ? reason.message : 'Could not delete profile.') }
+    finally { setBusy(false) }
+  }
   async function undo() {
     setBusy(true); setMessage('')
     try { setView(await player.bridge.request('undoListeningProfile', {})); comparisonRestore.current = null;
@@ -118,6 +129,7 @@ export function ListeningProfiles({ player }: { player: Player }) {
   if (!view) return <p role="status">{error ?? 'Reading listening profiles…'}</p>
   const activeOutput = view.devices.find(device => device.id === view.deviceId)?.name ?? 'No output selected'
   const pending = view.profiles.find(item => item.name === pendingApply)
+  const deleting = view.profiles.find(item => item.name === pendingDelete)
   return <div className="listening-workspace">
     <header className="listening-intro">
       <div><span className="listening-kicker">YOUR SOUND</span><h3>Listening profiles</h3>
@@ -183,8 +195,12 @@ export function ListeningProfiles({ player }: { player: Player }) {
               {item.name === view.active && <span className="listening-badge">Active</span>}
               {item.deviceId === view.deviceId && item.name !== view.active && <span className="listening-badge">This output</span>}</div>
               <small>{item.headphone || 'Manual profile'} · {device?.name ?? 'Output disconnected'} · {routes[item.output.route]}</small></div>
-            <button type="button" className="load-more" disabled={busy || !device || item.name === view.active}
-              onClick={() => setPendingApply(item.name)}>Apply</button>
+            <div className="listening-saved-actions">
+              <button type="button" className="load-more" disabled={busy || !device || item.name === view.active}
+                onClick={() => { setPendingDelete(null); setPendingApply(item.name) }}>Apply</button>
+              <button type="button" className="load-more dsp-delete" aria-label={'Delete profile ' + item.name}
+                disabled={busy || comparison === 'before'} onClick={() => { setPendingApply(null); setPendingDelete(item.name) }}>Delete</button>
+            </div>
           </div>
         })}</div>}
       {pending && <div className="listening-confirm" role="group" aria-label="Confirm listening profile change">
@@ -194,7 +210,14 @@ export function ListeningProfiles({ player }: { player: Player }) {
           onClick={() => void apply(pending.name)}>Confirm and apply</button>
           <button type="button" className="load-more" onClick={() => setPendingApply(null)}>Cancel</button></div>
       </div>}
-      <div className="listening-footer"><button type="button" className="load-more" disabled={busy || !view.canUndo}
+      {deleting && <div className="listening-confirm" role="group" aria-label="Confirm listening profile deletion">
+        <strong>Delete {deleting.name}?</strong>
+        <p>This removes the saved profile only. Current output, volume and DSP will stay as they are.</p>
+        <div className="tool-actions"><button type="button" className="load-more dsp-delete" disabled={busy || comparison === 'before'}
+          onClick={() => void remove(deleting.name)}>Confirm delete</button>
+          <button type="button" className="load-more" disabled={busy} onClick={() => setPendingDelete(null)}>Cancel</button></div>
+      </div>}
+      <div className="listening-footer"><button type="button" className="load-more" disabled={busy || !!deleting || !view.canUndo}
         onClick={() => void undo()}>Undo last change</button>
         <span role="status">{busy ? 'Updating…' : message}</span></div>
     </section>
@@ -202,7 +225,7 @@ export function ListeningProfiles({ player }: { player: Player }) {
     <section className="listening-panel listening-compare" aria-labelledby="compare-title">
       <div><h4 id="compare-title">Compare EQ</h4><p>Hear the same passage before and after, with an approximate level match.</p></div>
       <div className="listening-compare-actions"><span className="listening-badge" role="status">{comparison === 'before' ? 'BEFORE · EQ bypassed' : 'AFTER · saved EQ'}</span>
-        <button type="button" className="load-more" disabled={busy || !view.processed || !view.active}
+        <button type="button" className="load-more" disabled={busy || !!deleting || !view.processed || !view.active}
           onClick={() => void compare()}>{comparison === 'after' ? 'Hear before' : 'Hear after'}</button></div>
       {!view.processed && <p>Direct PCM and native DSD bypass DSP. Select a compatible DSP route to compare.</p>}
     </section>

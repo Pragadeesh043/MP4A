@@ -119,6 +119,7 @@ export class DemoBridge implements Bridge {
   private demoDsp: Dsp = { enabled: true, preamp: -3, bass: 0, width: 100, crossfeed: 0,
     balance: 0, invert: false, dither: 0, normalization: 0, headroom: 3, limiter: true,
     parametric: [], graphic: Array(10).fill(0), graphicPreset: null }
+  private demoPresets = new Map<string, { name: string; settings: Dsp }>()
   private demoProfiles: ListeningProfile[] = []
   private demoActive: string | null = null
   private demoPrevious: Dsp | null = null
@@ -186,6 +187,13 @@ export class DemoBridge implements Bridge {
     return () => { this.listeners.delete(listener) }
   }
 
+  private demoDspView(settings = this.demoDsp) {
+    return { settings, impulse: null, presets: [...this.demoPresets.values()].map(item => item.name).sort(),
+      curvePresets: [{ id: 'flat', label: 'Flat / Reference / Neutral',
+        gains: Array(10).fill(0), trimDb: 0, isFlat: true, telephone: false }],
+      left: Array(120).fill(settings.preamp), right: Array(120).fill(settings.preamp), bypassed: false }
+  }
+
   private demoListeningProfiles() {
     return { profiles: this.demoProfiles, active: this.demoActive, canUndo: this.demoPrevious !== null,
       deviceId: 'demo-headphones', processed: true,
@@ -216,15 +224,25 @@ export class DemoBridge implements Bridge {
       case 'librarySettings': return { filter: { codec: '', minimumRate: 0, minimumBits: 0,
         minimumDr: 0, genre: '', year: '', rating: 0, plays: 0 }, sort: 0, descending: false,
         saved: {}, folders: ['Synthetic catalog'], sources: [{ id: 'demo', name: 'Synthetic catalog', online: true }] }
-      case 'dsp': return { settings: this.demoDsp,
-        impulse: null, presets: [], curvePresets: [{ id: 'flat', label: 'Flat / Reference / Neutral',
-          gains: Array(10).fill(0), trimDb: 0, isFlat: true, telephone: false }],
-        left: Array(120).fill(0), right: Array(120).fill(0), bypassed: false }
+      case 'dsp': return this.demoDspView()
       case 'editDsp': {
+        const name = args.name?.trim() ?? ''
+        const key = name.toUpperCase()
         if (args.action === 'apply' && args.settings) this.demoDsp = args.settings
-        const settings = args.action === 'preview' && args.settings ? args.settings : this.demoDsp
-        return { settings, impulse: null, presets: [], curvePresets: [],
-          left: Array(120).fill(settings.preamp), right: Array(120).fill(settings.preamp), bypassed: false }
+        if (args.action === 'save') {
+          if (!name || name.length > 100) throw new Error('Enter a preset name of 1–100 characters.')
+          this.demoPresets.set(key, { name, settings: this.demoDsp })
+        }
+        if (args.action === 'load') {
+          const saved = this.demoPresets.get(key)
+          if (!saved) throw new Error('That DSP preset is unavailable.')
+          this.demoDsp = saved.settings
+        }
+        if (args.action === 'delete') {
+          if (args.confirmed !== true) throw new Error('Confirm deletion of the saved DSP preset.')
+          if (!this.demoPresets.delete(key)) throw new Error('That DSP preset is unavailable.')
+        }
+        return this.demoDspView(args.action === 'preview' && args.settings ? args.settings : this.demoDsp)
       }
       case 'listeningProfiles': return this.demoListeningProfiles()
       case 'saveListeningProfile': {
@@ -236,6 +254,15 @@ export class DemoBridge implements Bridge {
           target: args.target, deviceId: 'demo-headphones', output: { route: 0, volumeMode: 0, volume: 70,
             memory: false, memoryLimitMiB: 512, targetRate: 0, outputBits: 24, sharper: false,
             dopConfirmed: false, minimumPhase: false, asioDriver: null, pauseFadeMilliseconds: 400, dsp: args.dsp } })
+        return this.demoListeningProfiles()
+      }
+      case 'deleteListeningProfile': {
+        if (args.confirmed !== true) throw new Error('Confirm deletion of the saved listening profile.')
+        const key = args.name.trim().toUpperCase()
+        if (!this.demoProfiles.some(item => item.name.toUpperCase() === key))
+          throw new Error('That listening profile is unavailable.')
+        this.demoProfiles = this.demoProfiles.filter(item => item.name.toUpperCase() !== key)
+        if (this.demoActive?.toUpperCase() === key) this.demoActive = null
         return this.demoListeningProfiles()
       }
       case 'applyListeningProfile': {

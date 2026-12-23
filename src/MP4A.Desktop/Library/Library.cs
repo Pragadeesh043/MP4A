@@ -393,6 +393,15 @@ internal sealed partial class Library
         command.ExecuteNonQuery();
     }
 
+    public bool DeletePreset(string name)
+    {
+        using var db = Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "DELETE FROM presets WHERE name = $name";
+        command.Parameters.AddWithValue("$name", name);
+        return command.ExecuteNonQuery() > 0;
+    }
+
     public Dictionary<string, DspSettings> Presets()
     {
         using var db = Open();

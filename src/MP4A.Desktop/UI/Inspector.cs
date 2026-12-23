@@ -60,6 +60,15 @@ public sealed partial class MainWindow
                 library.SavePreset(name, dsp);
                 status = $"Saved {name}.";
                 break;
+            case "delete":
+                if (!args.TryGetProperty("confirmed", out var deleteConfirmed) || deleteConfirmed.ValueKind != JsonValueKind.True)
+                    throw new InvalidOperationException("Confirm deletion of the saved DSP preset.");
+                if (name.Length is < 1 or > 100)
+                    throw new InvalidOperationException("Enter a preset name of 1–100 characters.");
+                if (!library.DeletePreset(name))
+                    throw new InvalidOperationException("That DSP preset is unavailable.");
+                status = $"Deleted {name}.";
+                break;
             case "autoeq":
                 if (await PickFile(".txt") is { } eq)
                 {

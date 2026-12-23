@@ -406,6 +406,8 @@ public sealed partial class MainWindow
                 return ReadListeningProfiles();
             case "saveListeningProfile":
                 return SaveListeningProfile(args);
+            case "deleteListeningProfile":
+                return DeleteListeningProfile(args);
             case "applyListeningProfile":
                 return await ApplyListeningProfile(args);
             case "undoListeningProfile":

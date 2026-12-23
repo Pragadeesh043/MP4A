@@ -17,6 +17,15 @@ internal sealed record ListeningProfileState(List<ListeningProfile> Profiles, Li
         return this with { Profiles = profiles,
             Active = string.Equals(Active, profile.Name, StringComparison.OrdinalIgnoreCase) ? null : Active };
     }
+
+    public ListeningProfileState WithoutSavedProfile(string name)
+    {
+        var profiles = Profiles.Where(item => !item.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (profiles.Count == Profiles.Count)
+            throw new InvalidOperationException("That listening profile is unavailable.");
+        return this with { Profiles = profiles,
+            Active = string.Equals(Active, name, StringComparison.OrdinalIgnoreCase) ? null : Active };
+    }
 }
 
 public sealed partial class MainWindow
@@ -62,6 +71,20 @@ public sealed partial class MainWindow
             outputProfile with { Volume = outputVolume, Dsp = settings with {
                 ImpulsePath = dsp.ImpulsePath, ImpulseBypassed = dsp.ImpulseBypassed } });
         library.Put(ListeningProfilesKey, saved.WithSavedProfile(profile));
+        return ReadListeningProfiles();
+    }
+
+    private object DeleteListeningProfile(JsonElement args)
+    {
+        if (!args.TryGetProperty("confirmed", out var confirmed) || confirmed.ValueKind != JsonValueKind.True)
+            throw new InvalidOperationException("Confirm deletion of the saved listening profile.");
+        string name = WebText(args, "name").Trim();
+        if (name.Length is < 1 or > 100)
+            throw new InvalidOperationException("Enter a profile name of 1–100 characters.");
+        // Deleting a saved snapshot never switches the live output or DSP. Retain
+        // the independent rollback snapshot even when the active name is removed.
+        var saved = SavedListeningProfiles();
+        library.Put(ListeningProfilesKey, saved.WithoutSavedProfile(name));
         return ReadListeningProfiles();
     }
 

@@ -20,6 +20,12 @@ try
         await SourceQualityChecks.Run(root.FullName);
         return;
     }
+    if (args.Length == 2 && args[1] == "--dsp-saved-deletion")
+    {
+        try { ListeningProfileChecks.RunDeletion(root.FullName); }
+        finally { Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools(); }
+        return;
+    }
     if (args.Length == 2 && args[1] == "--library-recovery")
     {
         try { LibraryRecoveryChecks.Run(root.FullName); }
@@ -62,6 +68,7 @@ try
     Check(PlaybackRequestGuard.IsCurrent(8, 8, activeSession, activeSession) &&
         !PlaybackRequestGuard.IsCurrent(7, 8, outgoingSession, activeSession),
         "rapid replacement keeps only the newest session completion");
+    ListeningProfileChecks.RunDeletion(root.FullName);
     ListeningProfileChecks.Run(root.FullName, first.Path, six.Path);
     Check(first.Channels == 2 && first.Bits == 16 && first.Rate == 48000, "WAV metadata");
     const string syntheticPrivateName = "SyntheticPrivateTrack.flac";
