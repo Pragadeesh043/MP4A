@@ -170,6 +170,8 @@ function DspForm({ initial, player }: { initial: DspView; player: Player }) {
             <button type="button" className="load-more" disabled={draft.parametric.length >= 64}
               onClick={() => update('parametric', [...draft.parametric, { frequency: 1000, gain: 0, q: 1, shape: 0, channel: 0, active: true }])}>
               <Plus size={15} /> Add band</button>
+            <button type="button" className="load-more" disabled={draft.parametric.length === 0}
+              onClick={() => update('parametric', [])}>Reset bands</button>
             <button type="button" className="load-more" onClick={() => run('autoeq')}>Import AutoEQ</button>
           </div>
         </div>

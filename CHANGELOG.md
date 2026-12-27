@@ -9,6 +9,7 @@
 
 ## Unreleased
 
+- Add a Reset bands button to clear all parametric EQ bands at once.
 - Add confirmed deletion for saved listening profiles and custom DSP presets, preserving live audio and other saved settings. Remove old experimental custom presets through Manual DSP without resetting the library.
 
 - Preserve the latest pause or resume command while a replacement track is being prepared, and ignore completion callbacks from an outgoing session after a newer selection has started.
