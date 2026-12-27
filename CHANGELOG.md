@@ -1,21 +1,31 @@
 # Changelog
 
+## Unreleased
+
+## v1.0.15
+
+### Added
+
+- Add a Reset bands button to clear all parametric EQ bands at once.
+- Add confirmed deletion for saved listening profiles and custom DSP presets, preserving live audio and other saved settings. Remove old experimental custom presets through Manual DSP without resetting the library.
+
+### Fixed
+
+- Preserve the latest pause or resume command while a replacement track is being prepared, and ignore completion callbacks from an outgoing session after a newer selection has started.
+- Block network-backed CUE `FILE` references unless an explicit consent flag is supplied; automatic imports and scans remain offline-safe.
+- Keep listening-profile Active state tied to the live device, route, volume, and DSP settings, and persist it only after a successful profile switch.
+
+### Changed
+
+- Narrow metadata peer queries and measure audio analysis performance.
+- Keep Windows source CI independent of release-bundle configuration; the EXE candidate gate validates the approved FFmpeg inventory before offline audio regression and installer checks.
+
 ## v1.0.14
 
 - Finish AutoEQ safety with bounded imports, modeled response preview, conservative headroom guidance, peak-protection recommendation, and explicit confirmation before applying.
 - Keep deterministic FLAC and E-AC-3 regression fixtures separate from the reduced production FFmpeg bundle; production FFmpeg is used only for probing and decoding.
 - Preserve playback intent during replacement-track handoff and keep listening-profile activation recoverable after failed output changes.
-- Reject network-backed CUE references before filesystem or decoder access and keep source CI independent from release-bundle configuration.
-
-## Unreleased
-
-- Add a Reset bands button to clear all parametric EQ bands at once.
-- Add confirmed deletion for saved listening profiles and custom DSP presets, preserving live audio and other saved settings. Remove old experimental custom presets through Manual DSP without resetting the library.
-
-- Preserve the latest pause or resume command while a replacement track is being prepared, and ignore completion callbacks from an outgoing session after a newer selection has started.
-- Block network-backed CUE `FILE` references unless an explicit consent flag is supplied; automatic imports and scans remain offline-safe.
-- Keep listening-profile Active state tied to the live device, route, volume, and DSP settings, and persist it only after a successful profile switch.
-- Keep Windows source CI independent of release-bundle configuration; the EXE candidate gate validates the approved FFmpeg inventory before offline audio regression and installer checks.
+- Reject network-backed CUE references before filesystem or decoder access and keep source CI independent of release-bundle configuration.
 
 ## v1.0.13
 
