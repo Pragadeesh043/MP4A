@@ -16,10 +16,13 @@ if (!(Test-Path $dotnet)) { $dotnet = 'dotnet' }
 $oldPath = $env:PATH
 $oldHome = $env:DOTNET_CLI_HOME
 $oldPackages = $env:NUGET_PACKAGES
+$oldRegressionRoot = $env:MP4A_REGRESSION_ROOT
 try {
     $env:PATH = "$app;$oldPath"
     $env:DOTNET_CLI_HOME = $root
     $env:NUGET_PACKAGES = Join-Path $root '.nuget/packages'
+    $env:MP4A_REGRESSION_ROOT = Join-Path $root '.verify'
+    New-Item -ItemType Directory -Path $env:MP4A_REGRESSION_ROOT -Force | Out-Null
     $options = @($tools)
     if ($Device) { $options += '--device' }
     if ($Mismatch) { $options += '--mismatch' }
@@ -66,4 +69,5 @@ finally {
     $env:PATH = $oldPath
     $env:DOTNET_CLI_HOME = $oldHome
     $env:NUGET_PACKAGES = $oldPackages
+    $env:MP4A_REGRESSION_ROOT = $oldRegressionRoot
 }

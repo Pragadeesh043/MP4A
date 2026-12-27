@@ -393,15 +393,26 @@ public sealed partial class MainWindow : Window
         finally { importing = false; }
     }
 
-    private async Task<bool> StartAsync(double seconds, bool play = true, bool countPlay = true)
+    private async Task<bool> StartAsync(double seconds, bool? play = null, bool countPlay = true, int? expectedGeneration = null)
     {
         if (resettingLibrary)
             return false;
-        int request = ++generation;
+        int request;
+        if (expectedGeneration is { } expected)
+        {
+            if (expected != generation)
+                return false;
+            request = expected;
+        }
+        else
+            request = ++generation;
         // Capture the latest user intent before preparation starts. Pause or resume
         // commands received while the replacement session is being prepared update
         // this value and must survive the handoff below.
-        playbackRequested = play;
+        if (play.HasValue)
+            playbackRequested = play.Value;
+        else if (expectedGeneration is null)
+            playbackRequested = true;
         preparingPlayback?.Cancel();
         resumePosition = seconds;
         if (track is not { } selected)
@@ -456,23 +467,7 @@ public sealed partial class MainWindow : Window
             {
                 if (!PlaybackRequestGuard.IsCurrent(request, generation, session, playback))
                     return;
-                SyncTrack(session);
-                if (session.CurrentTrack.SourceId is { } sourceId && !File.Exists(session.CurrentTrack.Path))
-                {
-                    StopForSource(sourceId, session.Position);
-                    return;
-                }
-                resumePosition = session.Position;
-                Stop();
-                if (args.Exception is { } error)
-                {
-                    RecordPlaybackHealth("Playback interrupted", session.Device.Name, session.Position);
-                    if (error is FFmpegFailure)
-                        ShowPlaybackError(session.CurrentTrack, error);
-                    else
-                        ShowError("Playback stopped", error);
-                }
-                else _ = repeatOne ? StartAsync(0) : MoveAsync(1);
+                _ = ContinueAfterPlaybackStoppedAsync(session, args, request);
             });
             session.SetAnalysisEnabled(presentationVisible && liveSignal);
             var window = WindowNative.GetWindowHandle(this);
@@ -541,6 +536,94 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private async Task ContinueAfterPlaybackStoppedAsync(Playback session, StoppedEventArgs args, int request)
+    {
+        try
+        {
+            if (!PlaybackRequestGuard.IsCurrent(request, generation, session, playback))
+                return;
+            SyncTrack(session);
+            if (session.CurrentTrack.SourceId is { } sourceId && !File.Exists(session.CurrentTrack.Path))
+            {
+                StopForSource(sourceId, session.Position);
+                return;
+            }
+            resumePosition = session.Position;
+            StopForCompletion(request);
+            PublishWebState(force: true);
+            if (args.Exception is { } error)
+            {
+                playbackRequested = false;
+                RecordPlaybackHealth("Playback interrupted", session.Device.Name, session.Position);
+                if (error is FFmpegFailure)
+                    ShowPlaybackError(session.CurrentTrack, error);
+                else
+                    ShowError("Playback stopped", error);
+                return;
+            }
+            if (repeatOne)
+                await StartAsync(0, play: true);
+            else
+                await AdvanceAfterCompletionAsync(request);
+            PublishWebState(force: true);
+        }
+        catch (Exception error)
+        {
+            if (request == generation)
+            {
+                Stop();
+                ShowError("Could not continue playback", error);
+                PublishWebState(force: true);
+            }
+        }
+    }
+
+    private async Task AdvanceAfterCompletionAsync(int request)
+    {
+        while (ready && request == generation && playback is null && preparingPlayback is null)
+        {
+            if (track is not { } current)
+                return;
+            var resolve = CaptureQueue(current);
+            int revision = Volatile.Read(ref queueRevision);
+            Track? selected = await Task.Run(() => resolve(current, false));
+            if (!ready || request != generation || playback is not null || preparingPlayback is not null)
+                return;
+            if (revision != Volatile.Read(ref queueRevision))
+                continue;
+            if (selected is null)
+            {
+                playbackRequested = false;
+                status = shuffleEnabled ? "Shuffle finished. Select a track to start a new shuffle." : "";
+                return;
+            }
+            DisplayTrack(selected);
+            await StartAsync(0, expectedGeneration: request);
+            return;
+        }
+    }
+
+    private void StopForCompletion(int request)
+    {
+        if (request != generation)
+            return;
+        playbackRequested = true;
+        var session = playback;
+        playback = null;
+        lastSignal = null;
+        timer.Stop();
+        RefreshPresentation();
+        if (session is not null)
+        {
+            InspectPlaybackHealth(session);
+            healthSession = null;
+            if (session.OutputRoute is Route.NativeDsd or Route.Dop or Route.AsioPcm)
+                session.Dispose();
+            else
+                pcmLifecycle = ClosePcmAsync(Task.CompletedTask, session);
+        }
+    }
+
     private void Stop()
     {
         playbackRequested = false;
@@ -573,7 +656,7 @@ public sealed partial class MainWindow : Window
         await Task.Run(() => Diagnostics.Cleanup("Closing PCM session", session.Dispose)).ConfigureAwait(false);
     }
 
-    private async Task MoveAsync(int direction)
+    private async Task MoveAsync(int direction, Func<bool>? stillCurrent = null)
     {
         if (playback is { } session)
             SyncTrack(session);
@@ -596,11 +679,11 @@ public sealed partial class MainWindow : Window
         await RunUiAction("Finding the next track", async () =>
         {
             var selected = await Task.Run(() => resolve(current, direction < 0));
-            if (!ready || request != moveRevision || currentGeneration != generation)
+            if (!ready || request != moveRevision || currentGeneration != generation || stillCurrent?.Invoke() == false)
                 return;
             if (revision != Volatile.Read(ref queueRevision))
             {
-                await MoveAsync(direction);
+                await MoveAsync(direction, stillCurrent);
                 return;
             }
             if (selected is not null)

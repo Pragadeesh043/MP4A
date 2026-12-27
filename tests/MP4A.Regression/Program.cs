@@ -1,6 +1,9 @@
 using Soundroom;
 
-var root = Directory.CreateTempSubdirectory("MP4A-regression-");
+string regressionRoot = Environment.GetEnvironmentVariable("MP4A_REGRESSION_ROOT") is { Length: > 0 } configuredRoot
+    ? Path.GetFullPath(configuredRoot) : Path.GetTempPath();
+Directory.CreateDirectory(regressionRoot);
+var root = Directory.CreateDirectory(Path.Combine(regressionRoot, "MP4A-regression-" + Guid.NewGuid().ToString("N")));
 Environment.SetEnvironmentVariable("MP4A_DATA_DIRECTORY", root.FullName);
 Media.FFmpegFolder = Path.GetFullPath(args[0]);
 try
