@@ -5,7 +5,8 @@ param(
     [switch] $NoRestore,
     [switch] $Installer,
     [string] $OutputDirectory,
-    [string] $FFmpegDirectory
+    [string] $FFmpegDirectory,
+    [string] $CavernDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,10 +18,20 @@ $env:DOTNET_CLI_HOME = $PSScriptRoot
 $env:NUGET_PACKAGES = Join-Path $PSScriptRoot '.nuget\packages'
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
 $env:DOTNET_GENERATE_ASPNET_CERTIFICATE = 'false'
-$ffmpegArguments = @()
+$dependencyArguments = @()
 if ($FFmpegDirectory) {
     $ffmpegPath = (Resolve-Path -LiteralPath $FFmpegDirectory).Path
-    $ffmpegArguments += "-p:FFmpegDirectory=$ffmpegPath"
+    $dependencyArguments += "-p:FFmpegDirectory=$ffmpegPath"
+}
+$cavernPath = $null
+if ($CavernDirectory) {
+    $cavernPath = (Resolve-Path -LiteralPath $CavernDirectory).Path
+    foreach ($file in 'Cavern.dll', 'Cavern.Format.dll', 'LICENSE.md') {
+        if (!(Test-Path -LiteralPath (Join-Path $cavernPath $file) -PathType Leaf)) {
+            throw "Cavern input is missing $file."
+        }
+    }
+    $dependencyArguments += "-p:CavernDirectory=$cavernPath"
 }
 
 $web = Join-Path $PSScriptRoot 'src\MP4A.Web'
@@ -42,7 +53,7 @@ if ($Installer) {
     $payload = Join-Path $buildFolder 'payload'
     $setupDirectory = if ($OutputDirectory) { $output } else { Join-Path $PSScriptRoot 'artifacts' }
     $setup = Join-Path $setupDirectory 'MP4A-Setup-x64.exe'
-    $buildOptions = @('-r', 'win-x64', '--self-contained', 'true', '-p:DebugType=embedded', '-p:RequireFFmpeg=true') + $ffmpegArguments
+    $buildOptions = @('-r', 'win-x64', '--self-contained', 'true', '-p:DebugType=embedded', '-p:RequireFFmpeg=true') + $dependencyArguments
     if ($NoRestore) { $buildOptions += '--no-restore' }
     try {
         New-Item -ItemType Directory -Path $buildFolder -Force | Out-Null
@@ -53,6 +64,13 @@ if ($Installer) {
             'Tools\FFmpeg\ffmpeg.exe', 'Tools\FFmpeg\ffprobe.exe') {
             if (!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)) {
                 throw "Installer payload is missing $file."
+            }
+        }
+        if ($cavernPath) {
+            foreach ($file in 'Cavern.dll', 'Cavern.Format.dll', 'licenses\Cavern\LICENSE.md') {
+                if (!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)) {
+                    throw "Cavern-enabled installer payload is missing $file."
+                }
             }
         }
         & (Join-Path $PSScriptRoot 'packaging\Test-FFmpeg.ps1') -Directory (Join-Path $payload 'Tools\FFmpeg') -WriteBuildInfo
@@ -89,8 +107,15 @@ if (!$NoRestore) {
     & $dotnet restore $project
     if ($LASTEXITCODE -ne 0) { throw "Restore failed with exit code $LASTEXITCODE." }
 }
-& $dotnet build $project -c $Configuration --no-restore -o $output @ffmpegArguments
+& $dotnet build $project -c $Configuration --no-restore -o $output @dependencyArguments
 if ($LASTEXITCODE -ne 0) { throw "Build failed with exit code $LASTEXITCODE." }
+if ($cavernPath) {
+    foreach ($file in 'Cavern.dll', 'Cavern.Format.dll', 'licenses\Cavern\LICENSE.md') {
+        if (!(Test-Path -LiteralPath (Join-Path $output $file) -PathType Leaf)) {
+            throw "Cavern-enabled build output is missing $file."
+        }
+    }
+}
 $sacd = Join-Path $PSScriptRoot '.tools\sacd\sacd_extract.exe'
 if (Test-Path -LiteralPath $sacd -PathType Leaf) {
     $sacdOutput = Join-Path $output 'Tools\SACD'

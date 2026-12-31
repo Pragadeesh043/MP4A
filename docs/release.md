@@ -24,7 +24,7 @@ Use the [Windows production operations runbook](production-operations.md) for ca
 
 ## Cavern-enabled builds
 
-The live headphone preview was built from [Cavern commit `42c5850`](https://github.com/VoidXH/Cavern/tree/42c5850c3ead324e303c87e8e6d99142851e3b17). Build `Cavern` and `Cavern.Format` in Release. The local preview targeted `.NET 10` in those two projects. Place both DLLs and the upstream `LICENSE.md` in one directory and set the `CavernDirectory` environment variable to its absolute path before running the app, installer, or Store build script. MP4A includes the library license under `licenses/Cavern` and records the author’s permission in the third-party notices.
+The live headphone preview was built from [Cavern commit `42c5850`](https://github.com/VoidXH/Cavern/tree/42c5850c3ead324e303c87e8e6d99142851e3b17). Build `Cavern` and `Cavern.Format` in Release. The local preview targeted `.NET 10` in those two projects. Place both DLLs and the upstream `LICENSE.md` in one directory. Pass that directory explicitly with `-CavernDirectory` to `build.ps1` or `build-app.ps1`; release builds then verify both DLLs and the license in the staged payload. MP4A includes the library license under `licenses/Cavern` and records the author’s permission in the third-party notices.
 
 Enable **Use Cavern for Dolby Digital Plus Atmos** under **Binaural headphones** in Output settings. The option is per device and defaults to off. The live path supports local 48 kHz E-AC-3 JOC tracks, with a short preroll on seek. Other tracks use the regular binaural path. Confirm the **Cavern Atmos live** label and check playback progression, seeking, transitions, and underruns before publishing a Cavern-enabled build.
 

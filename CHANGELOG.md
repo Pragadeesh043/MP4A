@@ -2,11 +2,20 @@
 
 ## Unreleased
 
-### Performance and reliability
+## v1.0.16
 
-- Move audio output open and teardown, plus non-WASAPI transport calls, off the player UI thread; keep ASIO lifecycle calls on one stable thread.
-- Bound Cavern packet-process shutdown waits and report packet parsing, shared-lock wait, and render time for spatial playback diagnostics.
+### Added
+
+- Include the licensed Cavern runtime in the Windows release so supported local E-AC-3 Atmos object streams can be rendered live for headphones when enabled in Output settings.
+
+### Changed
+
+- Move audio output opening and teardown, plus non-WASAPI transport calls, off the player UI thread; keep ASIO lifecycle calls on one stable thread.
 - Cache channel-matrix weights outside the per-frame mixing loop and reduce temporary allocations when loading FIR impulse responses.
+
+### Fixed
+
+- Bound Cavern packet-process shutdown waits and include packet parsing, shared-lock wait, and render times in spatial playback diagnostics.
 
 ## v1.0.15
 
