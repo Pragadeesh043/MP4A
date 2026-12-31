@@ -13,6 +13,14 @@ namespace Soundroom;
 
 internal static class CavernSource
 {
+    internal static bool WaitForPacketProcessExit(Func<int, bool> waitForExit, Action cancel)
+    {
+        if (waitForExit(5000))
+            return true;
+        cancel();
+        return false;
+    }
+
 #if CAVERN
     public const bool Available = true;
 #else
@@ -93,7 +101,7 @@ internal static class CavernSource
         private readonly char[] packetBuffer = new char[8192];
         private int begin, end;
         private double? lastPts;
-        private long parseTicks, waitTicks, packetCount, discontinuities;
+        private long parseTicks, waitTicks, renderTicks, packetCount, discontinuities;
 
         private ReadOnlySpan<char> PacketLine()
         {
@@ -172,7 +180,12 @@ internal static class CavernSource
             long started = Stopwatch.GetTimestamp();
             if (fields.IsEmpty)
             {
-                packets.WaitForExit();
+                if (!WaitForPacketProcessExit(packets.WaitForExit, Cancel))
+                {
+                    try { packets.WaitForExit(1000); }
+                    catch (InvalidOperationException) { }
+                    throw new IOException("The spatial packet decoder did not exit after audio ended.");
+                }
                 if (packets.ExitCode != 0 && Volatile.Read(ref canceled) == 0)
                     throw new FFmpegFailure(packets.StartInfo.FileName, packets.ExitCode, errors.GetAwaiter().GetResult(), track);
                 return null;
@@ -239,7 +252,9 @@ internal static class CavernSource
                 lock (LayoutLock)
                 {
                     waitTicks += Stopwatch.GetTimestamp() - waiting;
+                    long rendering = Stopwatch.GetTimestamp();
                     samples = listener!.Render(updates);
+                    renderTicks += Stopwatch.GetTimestamp() - rendering;
                     channels = Listener.Channels.Length;
                 }
                 firstBatch = false;
@@ -275,7 +290,7 @@ internal static class CavernSource
             try { renderer?.Dispose(); }
             finally { packets.Dispose(); }
             if (discontinuities > 0 || Environment.GetEnvironmentVariable("MP4A_TRACE_CAVERN") == "1")
-                Diagnostics.Write("Spatial playback", $"Packets {packetCount}, timestamp anomalies {discontinuities}, parser ms {parseTicks * 1000d / Stopwatch.Frequency:F2}, lock wait ms {waitTicks * 1000d / Stopwatch.Frequency:F2}.");
+                Diagnostics.Write("Spatial playback", $"Packets {packetCount}, timestamp anomalies {discontinuities}, parser ms {parseTicks * 1000d / Stopwatch.Frequency:F2}, lock wait ms {waitTicks * 1000d / Stopwatch.Frequency:F2}, render ms {renderTicks * 1000d / Stopwatch.Frequency:F2}.");
         }
     }
 #endif

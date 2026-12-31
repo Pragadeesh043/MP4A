@@ -29,6 +29,7 @@ internal sealed class Playback : IWaveProvider, IDisposable
     private readonly StereoDsp dsp;
     private readonly Route route;
     private readonly int[] mapping;
+    private readonly (float Left, float Right)[] matrixWeights;
     private readonly double[] source, rendered;
     private readonly byte[] input, packed;
     private readonly DirectFormat? direct;
@@ -156,6 +157,9 @@ internal sealed class Playback : IWaveProvider, IDisposable
         bool renderedStereo = IsCavernLive;
         if (renderedStereo)
             SourceChannels = ["FL", "FR"];
+        matrixWeights = new (float Left, float Right)[SourceChannels.Length];
+        for (int channel = 0; channel < matrixWeights.Length; channel++)
+            matrixWeights[channel] = MatrixWeights(SourceChannels[channel], SourceChannels.Length);
         int inputChannels = renderedStereo ? 2 : track.Channels;
         source = new double[Block * inputChannels];
         input = new byte[Block * (IsRaw ? WaveFormat.BlockAlign : inputChannels * sizeof(double))];
@@ -344,16 +348,14 @@ internal sealed class Playback : IWaveProvider, IDisposable
     {
         if (output is PcmWasapiOut pcm)
             return pcm.PlayAsync();
-        output?.Play();
-        return Task.CompletedTask;
+        return AudioOutputWorker.RunAsync(() => output?.Play());
     }
 
     public Task PauseAsync()
     {
         if (output is PcmWasapiOut pcm)
             return pcm.PauseAsync();
-        output?.Pause();
-        return Task.CompletedTask;
+        return AudioOutputWorker.RunAsync(() => output?.Pause());
     }
     public void Update(DspSettings updated, float newVolume)
     {
@@ -688,32 +690,32 @@ internal sealed class Playback : IWaveProvider, IDisposable
         if (matrixHeadroom && inputs > 2)
         {
             double leftSum = 0, rightSum = 0;
-            foreach (string channel in SourceChannels)
+            foreach (var weights in matrixWeights)
             {
-                var weights = Weights(channel);
                 leftSum += weights.Left;
                 rightSum += weights.Right;
             }
             normalization = 1 / Math.Max(2, Math.Max(leftSum, rightSum));
         }
-        (float Left, float Right) Weights(string name) => name switch
-        {
-            "FL" => (1f, 0f), "FR" => (0f, 1f),
-            "SL" or "BL" => (.7071f, 0f), "SR" or "BR" => (0f, .7071f),
-            "LFE" => (.35f, .35f), "FC" when inputs == 1 => (1f, 1f),
-            _ => (.7071f, .7071f)
-        };
         for (int i = 0; i < frames; i++)
         {
             for (int channel = 0; channel < inputs; channel++)
             {
-                var (left, right) = Weights(SourceChannels[channel]);
+                var (left, right) = matrixWeights[channel];
                 double sample = source[i * inputs + channel] * normalization;
                 rendered[i * 2] += left * sample;
                 rendered[i * 2 + 1] += right * sample;
             }
         }
     }
+
+    private static (float Left, float Right) MatrixWeights(string name, int inputs) => name switch
+    {
+        "FL" => (1f, 0f), "FR" => (0f, 1f),
+        "SL" or "BL" => (.7071f, 0f), "SR" or "BR" => (0f, .7071f),
+        "LFE" => (.35f, .35f), "FC" when inputs == 1 => (1f, 1f),
+        _ => (.7071f, .7071f)
+    };
 
     private static void PackFloat(ReadOnlySpan<double> input, Span<float> output)
     {

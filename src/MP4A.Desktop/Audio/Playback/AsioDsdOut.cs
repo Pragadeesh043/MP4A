@@ -6,7 +6,6 @@ namespace Soundroom;
 
 internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
 {
-    private SynchronizationContext? callbackContext;
     private AsioDriverExt? driver;
     private IWaveProvider? provider;
     private byte[] packets = [], scratch = [];
@@ -15,8 +14,6 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
     private volatile PlaybackState state;
     private volatile bool disposed;
     private Exception? completionError;
-    private SendOrPostCallback? finishOnContext;
-    private WaitCallback? finishOnPool;
     public event EventHandler<StoppedEventArgs>? PlaybackStopped;
     public PlaybackState PlaybackState => state;
     public WaveFormat OutputWaveFormat => provider?.WaveFormat ?? throw new InvalidOperationException("The driver is not initialized.");
@@ -34,9 +31,6 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
     public unsafe void Init(IWaveProvider waveProvider)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
-        callbackContext = SynchronizationContext.Current;
-        finishOnContext = Finish;
-        finishOnPool = Finish;
         var device = AsioDriver.GetAsioDriverByName(name);
         try
         {
@@ -142,15 +136,10 @@ internal sealed class AsioDsdOut(string name, IntPtr window) : IWavePlayer
         if (Interlocked.Exchange(ref stopScheduled, 1) != 0)
             return;
         completionError = failure;
-        if (callbackContext is not null)
-        {
-            try { callbackContext.Post(finishOnContext!, null); return; }
-            catch (Exception error) { completionError ??= error; }
-        }
-        ThreadPool.QueueUserWorkItem(finishOnPool!);
+        _ = AudioOutputWorker.RunAsync(Finish);
     }
 
-    private void Finish(object? unused)
+    private void Finish()
     {
         if (disposed) return;
         try { StopDriver(); }

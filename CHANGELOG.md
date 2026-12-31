@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Performance and reliability
+
+- Move audio output open and teardown, plus non-WASAPI transport calls, off the player UI thread; keep ASIO lifecycle calls on one stable thread.
+- Bound Cavern packet-process shutdown waits and report packet parsing, shared-lock wait, and render time for spatial playback diagnostics.
+- Cache channel-matrix weights outside the per-frame mixing loop and reduce temporary allocations when loading FIR impulse responses.
+
 ## v1.0.15
 
 ### Added

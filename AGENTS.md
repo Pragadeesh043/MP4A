@@ -33,6 +33,11 @@ The repository has no configured automated test suite or coverage threshold. Bui
 - Keep local playback offline-safe (no external CDN dependencies) and preserve host-bridge error handling.
 - Report exact build/check commands run; do not fabricate test results.
 
+<!-- codebase-memory-mcp:start -->
+For structural codebase exploration, use the installed `codebase-memory` skill for efficient lookups across the codebase on every task. Check index freshness first; verify graph findings against source whenever coverage is stale, partial, skipped, or unresolved.
+See [the Codebase Memory workflow](docs/codebase-memory.md) for lookup and refresh guidance.
+<!-- codebase-memory-mcp:end -->
+
 ## Commit & Pull Request Guidelines
 
 Follow recent history with short, imperative subjects such as `Fix DSP apply and add EQ curve presets`. Keep pull requests focused, explain the change and verification performed, link related issues when available, and attach screenshots for visible UI changes.

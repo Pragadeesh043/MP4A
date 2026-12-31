@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 
 namespace Soundroom;
 
@@ -18,13 +19,23 @@ internal sealed record ImpulseResponse(double[] Left, double[] Right)
         int frames = length / (track.Channels * sizeof(double));
         if (frames == 0 || frames > max)
             throw new IOException($"Impulse responses must contain 1–{max:N0} samples at {rate:N0} Hz.");
-        var data = new double[frames * track.Channels];
-        Buffer.BlockCopy(bytes, 0, data, 0, frames * track.Channels * sizeof(double));
-        if (data.Any(sample => !double.IsFinite(sample)))
-            throw new IOException("The impulse response contains non-finite samples.");
+        var interleaved = MemoryMarshal.Cast<byte, double>(bytes.AsSpan(0, frames * track.Channels * sizeof(double)));
+        for (int i = 0; i < interleaved.Length; i++)
+            if (!double.IsFinite(interleaved[i]))
+                throw new IOException("The impulse response contains non-finite samples.");
         if (track.Channels == 1)
-            return new(data, data);
-        return new(data.Where((_, i) => i % 2 == 0).ToArray(), data.Where((_, i) => i % 2 == 1).ToArray());
+        {
+            var mono = interleaved.ToArray();
+            return new(mono, mono);
+        }
+        var left = new double[frames];
+        var right = new double[frames];
+        for (int frame = 0; frame < frames; frame++)
+        {
+            left[frame] = interleaved[frame * 2];
+            right[frame] = interleaved[frame * 2 + 1];
+        }
+        return new(left, right);
     }
 }
 

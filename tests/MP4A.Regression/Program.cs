@@ -8,6 +8,20 @@ Environment.SetEnvironmentVariable("MP4A_DATA_DIRECTORY", root.FullName);
 Media.FFmpegFolder = Path.GetFullPath(args[0]);
 try
 {
+    if (args.Contains("--lifecycle-checks"))
+    {
+        await AudioOutputLifecycleChecks.RunAsync();
+        int waitMilliseconds = 0, canceled = 0;
+        bool exited = CavernSource.WaitForPacketProcessExit(milliseconds =>
+        {
+            waitMilliseconds = milliseconds;
+            return false;
+        }, () => canceled++);
+        if (exited || waitMilliseconds != 5000 || canceled != 1)
+            throw new InvalidOperationException("Cavern packet process timeout was not bounded and canceled.");
+        Console.WriteLine("PASS Cavern packet process timeout cancels the child");
+        return;
+    }
     if (args.Contains("--measure-analysis"))
     {
         var fixture = await Fixture("analysis.wav", 48000 * 12, 2, 8192);

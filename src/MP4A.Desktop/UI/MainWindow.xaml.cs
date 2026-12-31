@@ -17,7 +17,7 @@ public sealed partial class MainWindow : Window
     private Playback? playback;
     private CancellationTokenSource? preparingPlayback;
     // The dispatcher owns the chain. A timed-out native call retains its session until it returns.
-    private Task pcmLifecycle = Task.CompletedTask;
+    private Task outputLifecycle = Task.CompletedTask;
     private bool playbackRequested;
     private int channel;
     private double resumePosition;
@@ -456,7 +456,7 @@ public sealed partial class MainWindow : Window
             bool capturedIntent = playbackRequested;
             Stop();
             playbackRequested = PlaybackRequestGuard.PreserveIntent(capturedIntent, playbackRequested);
-            try { await pcmLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token); }
+            try { await outputLifecycle.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token); }
             catch { await Task.Run(session.Dispose); throw; }
             if (request != generation || !ready)
             {
@@ -471,30 +471,22 @@ public sealed partial class MainWindow : Window
             });
             session.SetAnalysisEnabled(presentationVisible && liveSignal);
             var window = WindowNative.GetWindowHandle(this);
-            if (route is Route.NativeDsd or Route.Dop or Route.AsioPcm)
+            var opening = AudioOutputWorker.RunAsync(() => session.Open(device, window));
+            var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            outputLifecycle = released.Task;
+            try
             {
+                await opening.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
+                if (request != generation || !ready)
+                    return false;
                 playback = session;
-                session.Open(device, window);
             }
-            else
+            finally
             {
-                var opening = Task.Run(() => session.Open(device, window));
-                var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                pcmLifecycle = released.Task;
-                try
-                {
-                    await opening.WaitAsync(TimeSpan.FromSeconds(10), preparation.Token);
-                    if (request != generation || !ready)
-                        return false;
-                    playback = session;
-                }
-                finally
-                {
-                    if (!ReferenceEquals(playback, session))
-                        _ = ReleaseFailedOpenAsync(opening, session, released);
-                    else
-                        released.TrySetResult();
-                }
+                if (!ReferenceEquals(playback, session))
+                    _ = ReleaseFailedOpenAsync(opening, session, released);
+                else
+                    released.TrySetResult();
             }
             disconnectedTrackId = null;
             RecordPlaybackRoute(session);
@@ -617,10 +609,7 @@ public sealed partial class MainWindow : Window
         {
             InspectPlaybackHealth(session);
             healthSession = null;
-            if (session.OutputRoute is Route.NativeDsd or Route.Dop or Route.AsioPcm)
-                session.Dispose();
-            else
-                pcmLifecycle = ClosePcmAsync(Task.CompletedTask, session);
+            outputLifecycle = CloseOutputAsync(Task.CompletedTask, session);
         }
     }
 
@@ -636,24 +625,21 @@ public sealed partial class MainWindow : Window
         {
             InspectPlaybackHealth(session);
             healthSession = null;
-            if (session.OutputRoute is Route.NativeDsd or Route.Dop or Route.AsioPcm)
-                session.Dispose();
-            else
-                pcmLifecycle = ClosePcmAsync(Task.CompletedTask, session);
+            outputLifecycle = CloseOutputAsync(Task.CompletedTask, session);
         }
     }
 
     private static async Task ReleaseFailedOpenAsync(Task opening, Playback session, TaskCompletionSource released)
     {
-        try { await ClosePcmAsync(opening, session).ConfigureAwait(false); }
+        try { await CloseOutputAsync(opening, session).ConfigureAwait(false); }
         finally { released.TrySetResult(); }
     }
 
-    private static async Task ClosePcmAsync(Task opening, Playback session)
+    private static async Task CloseOutputAsync(Task opening, Playback session)
     {
         try { await opening.ConfigureAwait(false); }
-        catch (Exception error) { Diagnostics.Write("Opening PCM output", error); }
-        await Task.Run(() => Diagnostics.Cleanup("Closing PCM session", session.Dispose)).ConfigureAwait(false);
+        catch (Exception error) { Diagnostics.Write("Opening audio output", error); }
+        await AudioOutputWorker.RunAsync(() => Diagnostics.Cleanup("Closing audio session", session.Dispose)).ConfigureAwait(false);
     }
 
     private async Task MoveAsync(int direction, Func<bool>? stillCurrent = null)
